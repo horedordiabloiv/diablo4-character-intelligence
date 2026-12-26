@@ -3,13 +3,13 @@ from copy import deepcopy
 import json
 from uuid import uuid4
 from pathlib import Path
-from builder_v11 import ROOT
+
 
 
 class Store:
     def __init__(self, folder, seeds):
         self.path = Path(folder) / 'characters.json'
-        self.seeds = seeds
+        self.seeds = deepcopy(seeds)
 
     def history(self):
         return deepcopy(self.seeds) + (json.loads(self.path.read_text('utf8')) if self.path.exists() else [])

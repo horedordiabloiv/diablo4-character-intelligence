@@ -1,8 +1,10 @@
 """Explicit build inputs. No evidence loading or global operation registration."""
 import hashlib
+from copy import deepcopy
 import json
 from decimal import Decimal, localcontext
 from pathlib import Path
+from equipment import match_line
 from evaluator_v03 import evaluate as run_graph, decimal_string
 
 ROOT = Path(__file__).parent
@@ -65,6 +67,7 @@ def equipped(character):
 
 def evaluate(character, scenario, mechanics_data, class_implementation=None):
     c, data = character, mechanics_data
+    scenario = deepcopy(scenario)
     if (c['schema'] != 1 or data['schema'] != 1 or c['client'] != data['client']
             or c['mechanics'] != data['revision'] or (data['reference'] != data['client'] and not getattr(class_implementation, 'qualification', None))):
         raise ValueError('Incompatible schema, client or reference')
@@ -72,24 +75,42 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
     info = dict(character=c['id'], revision=c['revision'], client=c['client'], scenario=scenario,
                 reference=data['reference'], mechanics=data['revision'], source=data['source'])
     info['class'] = c['class']
+    info['data_digest'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    info['configuration_digest'] = hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
     plugin = class_implementation
     if plugin and plugin.key != c['class']:
         raise ValueError('Wrong class implementation')
     if plugin and hasattr(plugin, 'evaluate_fixture'):
         return dict(plugin.evaluate_fixture(c, scenario, data), metadata=info)
+    if data['client'] != 'synthetic':
+        raise ValueError('Demo rules require synthetic inputs')
+    if not isinstance(scenario, dict) or not all(
+            v is None or type(v) is bool for v in scenario.values()):
+        raise ValueError('Use true, false or null for conditions')
+    for key in ('base','skills','class_config','equipment','assignments','paragon'):
+        if not isinstance(c[key], dict):
+            raise ValueError(key+' must be an object')
     graph = Graph(c, scenario, data)
     items = dict(equipped(c))
     effects = [('item/'+k, v) for k, v in items.items()]
     effects += [('node/'+k, v) for k, v in c['paragon'].items()]
     warnings = []
     for key, effect in [('base', {'stats':c['base']}), *effects]:
-        for stat in effect['stats']:
+        for stat in effect['stats'].keys() | effect.get('lines', {}).keys():
             if stat not in data['stats']:
                 warnings.append(f'{key} / {stat} has no definition')
     for stat, unit in data['stats'].items():
         links = [graph.source('base/'+stat, unit, c['base'].get(stat), 'manual base')]
         for key, effect in effects:
-            if stat in effect['stats']:
+            if stat in effect.get('lines', {}):
+                if stat in effect['stats']:
+                    raise ValueError('Duplicate stat and tooltip entry')
+                raw = effect['lines'][stat]
+                value = match_line(raw, stat, unit)
+                if value is None:
+                    warnings.append(key+' unmatched line for '+stat)
+                links.append(graph.source(key+'/'+stat, unit, value, {'raw':raw}, effect.get('when')))
+            elif stat in effect['stats']:
                 links.append(graph.source(key+'/'+stat, unit, effect['stats'][stat], key, effect.get('when')))
         graph.rule(stat, unit, links)
     if 'Strength' in graph.rules and 'Armor' in graph.rules:
@@ -110,7 +131,7 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
 
 def compare(before, after):
     a, b = before['metadata'], after['metadata']
-    if any(a[k] != b[k] for k in ('mechanics', 'client', 'reference', 'class', 'scenario')):
+    if any(a[k] != b[k] for k in ('mechanics', 'data_digest', 'client', 'reference', 'class', 'scenario')):
         raise ValueError('Incompatible class, scenario or versions')
     changes = {}
     for key in before['results'].keys() | after['results'].keys():

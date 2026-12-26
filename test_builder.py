@@ -64,3 +64,36 @@ class TestBuild(unittest.TestCase):
         self.a['assignments']['Hands'] = 'b'
         with self.assertRaises(ValueError):
             calculate(self.a, self.data)
+
+    def test_lines(self):
+        from equipment import match_line
+        for line in ['+160 Strength [while Berserking]', '+160 Strength [180-140]',
+                     '+160% Strength', '+160 Strength\u200b', '+160 Strength [140-180] if active']:
+            self.assertIsNone(match_line(line,'Strength','points'))
+        item = self.a['equipment']['c']
+        item['lines'] = {'Strength':'+146 Strength','Critical chance':'+1% Critical chance'}
+        before = self.calc(self.a)
+        item['lines'] = {'Strength':'+160 Strength [140-180]', 'Critical chance':'+1.6% Critical chance'}
+        changes = compare(before, self.calc(self.a))
+        self.assertEqual(changes['Strength']['delta'], '14.0000')
+        self.assertEqual(changes['Critical chance']['delta'], '0.6000')
+        item['lines']['Strength'] += ' [while Berserking]'
+        out = self.calc(self.a)['results']
+        self.assertIsNone(out['Partial Armor']['value'])
+        self.assertEqual(out['Critical chance']['value'], '1.6000')
+        item['unique'] = self.a['equipment']['b']['unique'] = 'same'
+        with self.assertRaises(ValueError):
+            self.calc(self.a)
+
+    def test_operation_scope(self):
+        from builder_server_v11 import calculate
+        from barbarian import Barbarian
+        with self.assertRaises(ValueError):
+            evaluate(self.b, {}, self.data, Barbarian())
+        before = calculate(self.a, self.data)
+        self.a['scenario']['eligible'] = False
+        other = calculate(self.a, self.data)
+        with self.assertRaises(ValueError):
+            compare(before, other)
+        self.a['scenario']['eligible'] = True
+        self.assertEqual(before, calculate(self.a, self.data))

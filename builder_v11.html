@@ -89,6 +89,7 @@ function edit(c){
     $('fields').append(d)
   }
   $('save').disabled=!c.id
+  $('copy').textContent=c.id?'Save a copy':'Create character'
   controls()
   calculate()
 }
