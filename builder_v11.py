@@ -66,7 +66,7 @@ def equipped(character):
 def evaluate(character, scenario, mechanics_data, class_implementation=None):
     c, data = character, mechanics_data
     if (c['schema'] != 1 or data['schema'] != 1 or c['client'] != data['client']
-            or c['mechanics'] != data['revision'] or data['reference'] != data['client']):
+            or c['mechanics'] != data['revision'] or (data['reference'] != data['client'] and not getattr(class_implementation, 'qualification', None))):
         raise ValueError('Incompatible schema, client or reference')
     # The comparison contract includes the class even when no rules are available.
     info = dict(character=c['id'], revision=c['revision'], client=c['client'], scenario=scenario,

@@ -50,3 +50,17 @@ class TestBuild(unittest.TestCase):
             rows = Store(d, [self.b]).history()
             self.assertEqual([r['base']['Strength'] for r in rows], [4,4,8])
             self.assertEqual(rows[-1]['parent'], ['other',1])
+
+    def test_plugin(self):
+        from builder_server_v11 import calculate
+        original = calculate(self.a, self.data)
+        self.assertTrue(calculate(self.b, self.data)['unsupported'])
+        self.assertEqual(original, calculate(self.a, self.data))
+        self.a['assignments']['Hands'] = None
+        result = calculate(self.a, self.data)
+        self.assertEqual(compare(original, result)['Whirlwind rank']['delta'], '-3')
+        self.assertEqual(result['results']['Whirlwind coefficient']['value'], '1.8000')
+        self.assertNotIn('grant/a/Whirlwind', result['sources'])
+        self.a['assignments']['Hands'] = 'b'
+        with self.assertRaises(ValueError):
+            calculate(self.a, self.data)

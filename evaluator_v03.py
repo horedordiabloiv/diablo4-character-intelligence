@@ -52,7 +52,7 @@ def resource_window_holds(bounds):
 
 
 def evaluate(bundle, scenario, *, operations=None):
-    contracts, compute, allowed = operations or ({}, {}, set())
+    contracts, compute, permitted = operations or ({}, {}, set())
     scope = scenario.get("scope")
     if scope not in {"synthetic", "static_card_candidate", "observed_subtotal_candidate"} or bundle.get("scope") != scope:
         raise ValueError("unsupported or mismatched scope")
@@ -155,7 +155,7 @@ def evaluate(bundle, scenario, *, operations=None):
         if len(set(physical)) != len(physical):
             holds.append({"ref": ref, "reason": "overlapping constituent occurrences"})
         operation = rule["operation"]
-        if scope == "observed_subtotal_candidate" and operation not in allowed:
+        if scope == "observed_subtotal_candidate" and operation not in permitted:
             raise ValueError("operation outside observed subtotal scope")
         units = [binding["unit"] for binding in rule["inputs"]]
         if operation == "sum":
