@@ -1,0 +1,12 @@
+[
+  {"schema":1,"id":"example","revision":1,"name":"Training build","class":"Barbarian","client":"synthetic","mechanics":"demo-1",
+   "base":{"Strength":10,"Armor":20,"Critical chance":0},
+   "equipment":{"a":{"slot":"Hands","stats":{"Strength":3},"grants":{"Whirlwind":3}},
+                "b":{"slot":"Ring","stats":{"Armor":7},"grants":{"Whirlwind":3}},
+                "c":{"slot":"Main Hand","range":[10,18],"stats":{},"grants":{}}},
+   "assignments":{"Hands":"a","Ring":"b","Main Hand":"c"},
+   "skills":{"Whirlwind":15},"paragon":{"node1":{"stats":{"Strength":2},"when":"eligible"}},
+   "class_config":{"weapon":"Main Hand","technique":"Axe"},"scenario":{"eligible":true}},
+  {"schema":1,"id":"other","revision":1,"name":"Unimplemented class","class":"Example","client":"synthetic","mechanics":"demo-1",
+   "base":{"Strength":4,"Armor":0,"Critical chance":0},"equipment":{},"assignments":{},"skills":{},"paragon":{},"class_config":{},"scenario":{}}
+]

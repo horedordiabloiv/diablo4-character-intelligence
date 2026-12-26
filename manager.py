@@ -1,0 +1,39 @@
+"""Append-only local revisions. The server serializes writes."""
+import json
+from uuid import uuid4
+from pathlib import Path
+from builder_v11 import ROOT
+
+
+class Store:
+    def __init__(self, folder, seeds):
+        self.path = Path(folder) / 'characters.json'
+        self.seeds = seeds
+
+    def history(self):
+        return self.seeds + (json.loads(self.path.read_text('utf8')) if self.path.exists() else [])
+
+    def save(self, draft, action):
+        history = self.history()
+        current = [r for r in history if r['id'] == draft['id']]
+        if action == 'new':
+            record = dict(draft, id=uuid4().hex, revision=1)
+            record.pop('parent', None)
+        else:
+            if not current or draft['revision'] not in [r['revision'] for r in current]:
+                raise ValueError('Unknown revision')
+            if action == 'copy':
+                record = dict(draft, id=uuid4().hex, revision=1,
+                              parent=[draft['id'], draft['revision']])
+            elif action == 'save' and draft['revision'] == current[-1]['revision']:
+                record = dict(draft, revision=draft['revision']+1)
+                record.pop('parent', None)
+                if 'parent' in current[-1]:
+                    record['parent'] = current[-1]['parent']
+            else:
+                raise ValueError('Stale revision. Save as a copy.')
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(history[len(self.seeds):]+[record], allow_nan=False), 'utf8')
+        tmp.replace(self.path)
+        return record

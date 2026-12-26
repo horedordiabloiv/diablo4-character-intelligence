@@ -1,0 +1,126 @@
+"""Explicit build inputs. No evidence loading or global operation registration."""
+import hashlib
+import json
+from decimal import Decimal, localcontext
+from pathlib import Path
+from evaluator_v03 import evaluate as run_graph, decimal_string
+
+ROOT = Path(__file__).parent
+PIN = '63c58372d504f557aec34b1aeb4d286f6ef388fc0b13535ec72fa42aaa93a6db'
+
+
+def definitions(path=ROOT / 'mechanics.json', pin=PIN):
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != pin:
+        raise ValueError('Mechanics integrity mismatch')
+    return json.loads(raw)
+
+
+class Graph:
+    def __init__(self, character, scenario, data):
+        self.sources, self.rules = {}, {}
+        self.version = data['revision']
+        self.scenario = scenario
+        self.context = dict(configuration=f"{character['id']}@{character['revision']}",
+                            window='static', weapon=str(character['class_config'].get('weapon') or 'unset'))
+
+    def source(self, key, unit, amount, evidence, when=None):
+        if key in self.sources:
+            raise ValueError('Duplicate occurrence ' + key)
+        value = None if amount is None else str(decimal_string(str(amount)))
+        self.sources[key] = dict(ref=key, event=key, unit=unit, value=value,
+            context=self.context, evidence=evidence, category='theoretical', origin='synthetic',
+            readiness='unknown' if value is None else 'available', constituents=[key])
+        return dict(kind='source', ref=key, event=key, unit=unit, when=when)
+
+    def rule(self, key, unit, links, product=False, places=4):
+        if key in self.rules:
+            raise ValueError('Duplicate rule ' + key)
+        self.rules[key] = dict(ref=key, event=key, unit=unit, inputs=links,
+            operation='product' if product else 'sum', bucket='multiplicative' if product else 'additive',
+            window_policy='none', display_places=places)
+        return dict(kind='rule', ref=key, event=key, unit=unit)
+
+    def run(self):
+        bundle = dict(bundle=self.version, scope='synthetic', rules=list(self.rules.values()),
+                      events=[dict(ref=k) for k in self.sources.keys() | self.rules.keys()])
+        return run_graph(bundle, dict(bundle, sources=list(self.sources.values()), context=self.context,
+                                     conditions=self.scenario, outputs=list(self.rules), window=None))
+
+
+def equipped(character):
+    seen = set()
+    for slot, key in character['assignments'].items():
+        if key is None:
+            continue
+        item = character['equipment'].get(key)
+        if not item or item['slot'] != slot:
+            raise ValueError('Incompatible assignment at ' + slot)
+        if item.get('unique'):
+            if item['unique'] in seen:
+                raise ValueError('Duplicate Unique')
+            seen.add(item['unique'])
+        yield key, item
+
+
+def evaluate(character, scenario, mechanics_data, class_implementation=None):
+    c, data = character, mechanics_data
+    if (c['schema'] != 1 or data['schema'] != 1 or c['client'] != data['client']
+            or c['mechanics'] != data['revision'] or data['reference'] != data['client']):
+        raise ValueError('Incompatible schema, client or reference')
+    # The comparison contract includes the class even when no rules are available.
+    info = dict(character=c['id'], revision=c['revision'], client=c['client'], scenario=scenario,
+                reference=data['reference'], mechanics=data['revision'], source=data['source'])
+    info['class'] = c['class']
+    plugin = class_implementation
+    if plugin and plugin.key != c['class']:
+        raise ValueError('Wrong class implementation')
+    if plugin and hasattr(plugin, 'evaluate_fixture'):
+        return dict(plugin.evaluate_fixture(c, scenario, data), metadata=info)
+    graph = Graph(c, scenario, data)
+    items = dict(equipped(c))
+    effects = [('item/'+k, v) for k, v in items.items()]
+    effects += [('node/'+k, v) for k, v in c['paragon'].items()]
+    warnings = []
+    for key, effect in [('base', {'stats':c['base']}), *effects]:
+        for stat in effect['stats']:
+            if stat not in data['stats']:
+                warnings.append(f'{key} / {stat} has no definition')
+    for stat, unit in data['stats'].items():
+        links = [graph.source('base/'+stat, unit, c['base'].get(stat), 'manual base')]
+        for key, effect in effects:
+            if stat in effect['stats']:
+                links.append(graph.source(key+'/'+stat, unit, effect['stats'][stat], key, effect.get('when')))
+        graph.rule(stat, unit, links)
+    if 'Strength' in graph.rules and 'Armor' in graph.rules:
+        scale = graph.source('conversion', '1', data.get('armor_per_strength'), 'armor_per_strength')
+        def link(key):
+            return dict(kind='rule', ref=key, event=key, unit='points')
+        derived = graph.rule('Armor from Strength', 'points', [link('Strength'), scale], True)
+        graph.rule('Partial Armor', 'points', [link('Armor'), derived])
+    else:
+        warnings.append('Partial Armor needs Strength and Armor definitions')
+    rules = data['classes'].get(c['class'])
+    if plugin and rules:
+        warnings.extend(plugin.compile(graph, c, rules, items))
+    else:
+        warnings.append('Class mechanics unsupported for ' + c['class'])
+    return dict(graph.run(), metadata=info, unsupported=warnings, status='Synthetic experiment')
+
+
+def compare(before, after):
+    a, b = before['metadata'], after['metadata']
+    if any(a[k] != b[k] for k in ('mechanics', 'client', 'reference', 'class', 'scenario')):
+        raise ValueError('Incompatible class, scenario or versions')
+    changes = {}
+    for key in before['results'].keys() | after['results'].keys():
+        left, right = (x['results'].get(key, {}) for x in (before, after))
+        if left.get('unit') != right.get('unit') or None in (left.get('value'), right.get('value')):
+            changes[key] = {'held':'missing or incompatible output'}
+            continue
+        with localcontext() as ctx:
+            ctx.prec = 50
+            old, new = Decimal(left['value']), Decimal(right['value'])
+            changes[key] = dict(before=str(old), after=str(new), delta=str(new-old),
+                                percent=str((new-old)*100/old) if old else None)
+    return changes
