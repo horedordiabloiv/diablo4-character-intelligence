@@ -1,4 +1,5 @@
 """Append-only local revisions. The server serializes writes."""
+from copy import deepcopy
 import json
 from uuid import uuid4
 from pathlib import Path
@@ -11,7 +12,7 @@ class Store:
         self.seeds = seeds
 
     def history(self):
-        return self.seeds + (json.loads(self.path.read_text('utf8')) if self.path.exists() else [])
+        return deepcopy(self.seeds) + (json.loads(self.path.read_text('utf8')) if self.path.exists() else [])
 
     def save(self, draft, action):
         history = self.history()
@@ -36,4 +37,4 @@ class Store:
         tmp = self.path.with_suffix('.tmp')
         tmp.write_text(json.dumps(history[len(self.seeds):]+[record], allow_nan=False), 'utf8')
         tmp.replace(self.path)
-        return record
+        return deepcopy(record)
