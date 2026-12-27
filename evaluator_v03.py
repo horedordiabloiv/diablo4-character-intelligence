@@ -175,6 +175,7 @@ def evaluate(bundle, scenario, *, operations=None):
                 index = str(int(values[0]))
                 entry = rule["table"].get(index)
                 rows[0]["index"] = index
+                reverse[rows[0]["ref"]][-1]["index"] = index
                 if entry is None:
                     holds.append({"ref": ref, "reason": "missing coefficient at rank " + index})
                 else:

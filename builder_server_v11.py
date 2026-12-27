@@ -9,8 +9,38 @@ from manager import Store
 CLASSES = {Barbarian.key: Barbarian}
 
 
-def calculate(c, data):
-    plugin = CLASSES.get(c['class'])
+class Application:
+    def __init__(self, folder, extension=None, authorize=False):
+        self.packs = {}
+        self.seeds = json.loads((ROOT/'characters.json').read_text())
+        self.install(definitions(), CLASSES, {})
+        if extension:
+            data, classes, panels, records = extension.register(authorize)
+            self.install(data, classes, panels)
+            self.seeds.extend(records)
+        self.store = Store(folder, self.seeds)
+
+    def install(self, data, classes, panels):
+        key = data['revision']
+        if key in self.packs or data['schema'] != 1 or not data['applicability']:
+            raise ValueError('Invalid pack')
+        if data['client'] != data['reference'] and data.get('qualification') != [
+                data['client'], data['reference'], 'provisional']:
+            raise ValueError('Unqualified pack')
+        self.packs[key] = data, classes, panels
+
+    def catalog(self):
+        return dict(rows=self.store.history(), packs={
+            key:dict(client=d['client'], mechanics=key, classes=d['classes'], panels=panels)
+            for key,(d,classes,panels) in self.packs.items()})
+
+    def calculate(self, c):
+        data, classes, _ = self.packs[c['mechanics']]
+        return calculate(c, data, classes)
+
+
+def calculate(c, data, classes=CLASSES):
+    plugin = classes.get(c['class'])
     return evaluate(c, c['scenario'], data, plugin() if plugin else None)
 
 
@@ -35,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/':
             return self.send(200, (ROOT/'builder_v11.html').read_bytes(), True)
         if self.path == '/catalog':
-            return self.send(200, dict(rows=self.server.store.history(), classes=self.server.data['classes']))
+            return self.send(200, self.server.app.catalog())
         self.send(404, 'Unknown path')
 
     def do_POST(self):
@@ -47,18 +77,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Invalid request size')
             body = json.loads(self.rfile.read(size))
             c = body['draft']
-            result = calculate(c, self.server.data)
+            result = self.server.app.calculate(c)
             if self.path == '/evaluate':
                 if body.get('before'):
                     try:
-                        result['changes'] = compare(calculate(body['before'], self.server.data), result)
+                        result['changes'] = compare(self.server.app.calculate(body['before']), result)
                     except ValueError as e:
                         result['comparison_hold'] = str(e)
                 return self.send(200, result)
             if self.path in ('/save', '/copy', '/new'):
                 if not c['name'].strip() or not c['class'].strip():
                     raise ValueError('Enter a name and class')
-                return self.send(200, self.server.store.save(c, self.path[1:]))
+                return self.send(200, self.server.app.store.save(c, self.path[1:]))
             self.send(404, 'Unknown action')
         except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError, RecursionError, IndexError) as e:
             self.send(400, str(e))
@@ -67,9 +97,13 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--measurements', action='store_true')
+    parser.add_argument('--extension', help='Trusted installed Python rules package')
+    parser.add_argument('--store', default=ROOT/'.local')
     options = parser.parse_args()
+    import importlib
+    extension = importlib.import_module(options.extension) if options.extension else None
     with HTTPServer(('127.0.0.1', options.port), Handler) as server:
-        server.data = definitions()
-        server.store = Store(ROOT/'.local', json.loads((ROOT/'characters.json').read_text()))
+        server.app = Application(options.store, extension, options.measurements)
         print(f'http://127.0.0.1:{server.server_port}/', flush=True)
         server.serve_forever()

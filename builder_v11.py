@@ -20,6 +20,7 @@ def definitions(path=ROOT / 'mechanics.json', pin=PIN):
 
 class Graph:
     def __init__(self, character, scenario, data):
+        self.scope, self.operations = "synthetic", None
         self.sources, self.rules = {}, {}
         self.version = data['revision']
         self.scenario = scenario
@@ -31,7 +32,7 @@ class Graph:
             raise ValueError('Duplicate occurrence ' + key)
         value = None if amount is None else str(decimal_string(str(amount)))
         self.sources[key] = dict(ref=key, event=key, unit=unit, value=value,
-            context=self.context, evidence=evidence, category='theoretical', origin='synthetic',
+            context=self.context, evidence=evidence, category='theoretical', origin='synthetic' if self.scope=='synthetic' else ('observed_record' if value is not None else 'candidate_requirement'),
             readiness='unknown' if value is None else 'available', constituents=[key])
         return dict(kind='source', ref=key, event=key, unit=unit, when=when)
 
@@ -56,10 +57,10 @@ class Graph:
         return coefficient
 
     def run(self):
-        bundle = dict(bundle=self.version, scope='synthetic', rules=list(self.rules.values()),
-                      events=[dict(ref=k) for k in self.sources.keys() | self.rules.keys()])
+        bundle = dict(bundle=self.version, scope=self.scope, rules=list(self.rules.values()),
+                      events=[dict(ref=k) for k in sorted({r['event'] for r in [*self.sources.values(), *self.rules.values()]})])
         return run_graph(bundle, dict(bundle, sources=list(self.sources.values()), context=self.context,
-                                     conditions=self.scenario, outputs=list(self.rules), window=None))
+                                     conditions=self.scenario, outputs=list(self.rules), window=None), operations=self.operations)
 
 
 def equipped(character):
@@ -93,15 +94,50 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
     plugin = class_implementation
     if plugin and plugin.key != c['class']:
         raise ValueError('Wrong class implementation')
-    if not isinstance(scenario, dict) or not all(
+    if not isinstance(scenario, dict) or scenario != c['scenario']:
+        raise ValueError('Draft scenario mismatch')
+    info['scenario'] = dict(inputs=scenario, conditions=c.get('conditions',{}),
+                            difficulty=c.get('difficulty'), environment=c.get('environment'))
+    info['assumptions'] = 'Fixed inputs. No performance ranking, validated prediction or sustain inference.'
+    graph = Graph(c, scenario, data)
+    if set(c['assignments']) - set(data['slots']):
+        raise ValueError('Unsupported equipment slot')
+    if plugin and hasattr(plugin, 'emit'):
+        finish = plugin.emit(graph, c, data)
+        warnings = []
+    else:
+        finish = None
+        if data['client'] != 'synthetic':
+            raise ValueError('Missing implementation for selected pack')
+        warnings = shared(graph, c, scenario, data, plugin)
+    info['measurements'] = getattr(graph,'measurements','none')
+    result = graph.run()
+    if finish:
+        result.update(finish(result))
+    for key, rule in graph.rules.items():
+        result['results'][key]['operation'] = rule['operation']
+    for label, description in result.get('outputs',{}).items():
+        key = description['rule']
+        node = result['results'].get(key)
+        if node is None:
+            source = result['sources'][key]
+            node = dict(value=source['value'], unit=source['unit'], operation='source',
+                        status='ready' if source['value'] is not None else 'held',
+                        holds=[] if source['value'] is not None else [dict(ref=key,reason='source unavailable')])
+            result['results'][key] = node
+            result['forward'][key] = []
+        node.setdefault('labels',[]).append(label)
+        node.update(basis=description['basis'], qualification=description['status'])
+    return dict(result, metadata=info, unsupported=warnings, status='Experimental')
+
+
+def shared(graph, c, scenario, data, plugin):
+    if not all(
             k.strip() and (v is None or type(v) is bool) for k,v in scenario.items()):
         raise ValueError('Use true, false or null for conditions')
     for key in ('base','skills','class_config','equipment','assignments','paragon'):
         if not isinstance(c[key], dict):
             raise ValueError(key+' must be an object')
-    graph = Graph(c, scenario, data)
-    if set(c['assignments']) - set(data['slots']):
-        raise ValueError('Unsupported equipment slot')
     items = dict(equipped(c))
     effects = [('item/'+k, v) for k, v in items.items()]
     effects += [('node/'+k, v) for k, v in c['paragon'].items()]
@@ -139,7 +175,7 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
         warnings.extend(plugin.compile(graph, c, rules, items))
     else:
         warnings.append('Class mechanics unsupported for ' + c['class'])
-    return dict(graph.run(), metadata=info, unsupported=warnings, status='Synthetic experiment')
+    return warnings
 
 
 def compare(before, after):
@@ -151,6 +187,12 @@ def compare(before, after):
         left, right = (x['results'].get(key, {}) for x in (before, after))
         if left.get('unit') != right.get('unit') or None in (left.get('value'), right.get('value')):
             changes[key] = {'held':'missing or incompatible output'}
+            continue
+        if a['configuration_digest'] != b['configuration_digest'] and (
+                left.get('unit') in {'damage/s','fury/s','events/s','hits/s','seconds'} or
+                any(term in label.lower() for label in left.get('labels',[])
+                    for term in ('weighted','expected','measured','sustain','depletion'))):
+            changes[key] = {'held':'Reconfirm build-dependent clocks and probabilities'}
             continue
         with localcontext() as ctx:
             ctx.prec = 50
