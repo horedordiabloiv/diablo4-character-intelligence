@@ -61,3 +61,23 @@ class GraphTests(unittest.TestCase):
             self.c["equipment"]["c"]["when"] = invalid
             with self.assertRaises(ValueError):
                 self.evaluate()
+
+    def test_receipt_ownership(self):
+        from copy import deepcopy
+        self.c.update(parent=["a", 1], previous=["b", 2],
+                      conditions={"flag": False}, environment={"area": ["demo"]},
+                      difficulty={"level": 1})
+        data = definitions()
+        data["source"] = {"references": ["illustrative"]}
+        before = calculate(self.c, data)
+        snapshot = deepcopy(before)
+        self.c["conditions"]["flag"] = True
+        with self.assertRaises(ValueError):
+            compare(before, calculate(self.c, data))
+        self.c["scenario"].clear()
+        self.c["parent"].clear()
+        self.c["previous"].clear()
+        self.c["environment"]["area"].append("other")
+        self.c["difficulty"]["level"] = 2
+        data["source"]["references"].clear()
+        self.assertEqual(before, snapshot)

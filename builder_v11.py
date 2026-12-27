@@ -240,7 +240,9 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
             )
     for ref in affected & result["results"].keys():
         result["results"][ref]["fixed_context"] = True
-    return dict(result, metadata=info, unsupported=warnings, status="Experimental")
+    # Emitters may retain nested draft or pack references in diagnostics.
+    # Transfer ownership of the complete receipt, including extension fields.
+    return deepcopy(dict(result, metadata=info, unsupported=warnings, status="Experimental"))
 
 
 def shared(graph, c, scenario, data):
