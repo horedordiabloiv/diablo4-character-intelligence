@@ -64,9 +64,14 @@ class GraphTests(unittest.TestCase):
 
     def test_receipt_ownership(self):
         from copy import deepcopy
-        self.c.update(parent=["a", 1], previous=["b", 2],
-                      conditions={"flag": False}, environment={"area": ["demo"]},
-                      difficulty={"level": 1})
+
+        self.c.update(
+            parent=["a", 1],
+            previous=["b", 2],
+            conditions={"flag": False},
+            environment={"area": ["demo"]},
+            difficulty={"level": 1},
+        )
         data = definitions()
         data["source"] = {"references": ["illustrative"]}
         before = calculate(self.c, data)
@@ -81,3 +86,16 @@ class GraphTests(unittest.TestCase):
         self.c["difficulty"]["level"] = 2
         data["source"]["references"].clear()
         self.assertEqual(before, snapshot)
+
+    def test_release_bound_to_receipt(self):
+        data = definitions()
+        data["release"] = "example-a"
+        first = calculate(self.c, data)
+        data["release"] = "example-b"
+        second = calculate(self.c, data)
+        self.assertEqual(first["metadata"]["mechanics_release"], "example-a")
+        self.assertNotEqual(
+            first["metadata"]["data_digest"], second["metadata"]["data_digest"]
+        )
+        with self.assertRaises(ValueError):
+            compare(first, second)

@@ -175,6 +175,8 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
     info["parent"] = c.get("parent")
     info["previous"] = c.get("previous")
     info["inventory_digest"] = c.get("inventory_digest")
+    if "release" in data:
+        info["mechanics_release"] = data["release"]
     plugin = class_implementation
     if plugin and plugin.key != c["class"]:
         raise ValueError("Wrong class implementation")
