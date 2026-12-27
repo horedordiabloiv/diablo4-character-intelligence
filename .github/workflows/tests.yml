@@ -23,6 +23,7 @@ jobs:
       - name: Run public tests
         shell: bash
         run: |
+          set -euo pipefail
           echo "::notice::$(python --version)"
           python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tests.log"
           grep '^Ran [1-9][0-9]* tests\? in ' "$RUNNER_TEMP/tests.log" | sed 's/^/::notice::/'
