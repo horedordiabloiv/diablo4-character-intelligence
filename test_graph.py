@@ -4,35 +4,60 @@ import unittest, json
 
 class GraphTests(unittest.TestCase):
     def setUp(self):
-        self.c = json.loads((ROOT/'characters.json').read_text())[0]
+        self.c = json.loads((ROOT / "characters.json").read_text())[0]
 
     def evaluate(self):
         return calculate(self.c, definitions())
 
     def test_eligibility(self):
         for state in (False, None):
-            self.c['equipment']['c']['when'] = 'use'
-            self.c['scenario']['use'] = state
-            self.assertIsNone(self.evaluate()['results']['Card midpoint']['value'])
-        self.c['scenario']['use'] = False
-        self.c['equipment']['a'].update(when='use', stats={'Strength':None})
-        self.assertEqual(self.evaluate()['results']['Strength']['value'], '12.0000')
-        self.c['equipment']['a']['when'] = ''
+            self.c["equipment"]["c"]["when"] = "use"
+            self.c["scenario"]["use"] = state
+            self.assertIsNone(self.evaluate()["results"]["Card midpoint"]["value"])
+        self.c["scenario"]["use"] = False
+        self.c["equipment"]["a"].update(when="use", stats={"Strength": None})
+        self.assertEqual(self.evaluate()["results"]["Strength"]["value"], "12.0000")
+        self.c["equipment"]["a"]["when"] = ""
         with self.assertRaises(ValueError):
             self.evaluate()
 
     def test_trace(self):
         initial = self.evaluate()
-        self.assertEqual(initial['reverse']['Whirlwind rank'][0]['rule'], 'Whirlwind coefficient')
-        self.c['assignments']['Hands'] = None
-        delta = compare(initial,self.evaluate())
-        self.assertEqual(delta['Whirlwind rank']['removed'], ['grant/a/Whirlwind'])
-        self.assertEqual(delta['Whirlwind card illustration']['delta'], '-4.2000')
-        self.c['skills']['Whirlwind'] = 2
-        self.assertIsNone(self.evaluate()['results']['Whirlwind coefficient']['value'])
-        self.c['equipment']['b']['grants']['invented'] = 1
-        self.assertIn('Unsupported grant', str(self.evaluate()['unsupported']))
-        self.c['assignments']['invented'] = 'a'
-        self.c['equipment']['a']['slot'] = 'invented'
+        self.assertEqual(
+            initial["reverse"]["Whirlwind rank"][0]["rule"], "Whirlwind coefficient"
+        )
+        self.c["assignments"]["Hands"] = None
+        delta = compare(initial, self.evaluate())
+        self.assertEqual(delta["Whirlwind rank"]["removed"], ["grant/a/Whirlwind"])
+        self.assertEqual(delta["Whirlwind card illustration"]["delta"], "-4.2000")
+        self.c["skills"]["Whirlwind"] = 2
+        self.assertIsNone(self.evaluate()["results"]["Whirlwind coefficient"]["value"])
+        self.c["equipment"]["b"]["grants"]["invented"] = 1
+        self.assertIn("Unsupported grant", str(self.evaluate()["unsupported"]))
+        self.c["assignments"]["invented"] = "a"
+        self.c["equipment"]["a"]["slot"] = "invented"
         with self.assertRaises(ValueError):
             self.evaluate()
+
+    def test_other_grant_and_missing_table(self):
+        self.c["paragon"]["node1"]["grants"] = {"Whirlwind": 1}
+        data = definitions()
+        del data["classes"]["Barbarian"]["skills"]["Whirlwind"]["table"]
+        result = calculate(self.c, data)
+        self.assertEqual(result["results"]["Whirlwind rank"]["value"], "22")
+        self.assertIn("grant/node/node1/Whirlwind", result["reverse"])
+        self.assertIn(
+            "missing coefficient",
+            str(result["results"]["Whirlwind coefficient"]["holds"]),
+        )
+        self.assertIsNone(result["results"]["Whirlwind card illustration"]["value"])
+
+    def test_invalid_conditions_and_budget(self):
+        self.c.update(skill_budget=14)
+        with self.assertRaises(ValueError):
+            self.evaluate()
+        self.c["skill_budget"] = 15
+        for invalid in (0, False, None, "  "):
+            self.c["equipment"]["c"]["when"] = invalid
+            with self.assertRaises(ValueError):
+                self.evaluate()

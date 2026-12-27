@@ -184,7 +184,7 @@ function show(out) {
         const d = element('details')
         links.set(key, d)
         for (const label of x.labels || []) links.set(label, d)
-        d.append(element('summary', x.labels?.join(' / ') || key), element('small', [key, x.unit, x.qualification, x.basis].filter(Boolean).join(' · ')))
+        d.append(element('summary', x.labels?.join(' / ') || key), element('small', [key, x.unit, x.qualification, x.fixed_context?'Fixed scenario assumption':null, x.basis].filter(Boolean).join(' · ')))
         for (const dep of out.reverse[key] || []) d.append(jump(dep.rule, 'Used by ' + dep.rule))
         if (change?.held) d.append(element('p', change.held))
         for (const lost of change?.removed || []) d.append(element('p', 'Removed ' + lost))
@@ -194,7 +194,7 @@ function show(out) {
         }
         for (const hold of x.holds) d.append(element('p', hold.ref + ' · ' + hold.reason))
         row.insertCell().append(d)
-        for (const v of [change?.before, x.value ?? 'Held', change?.delta, change?.percent == null ? null : Number(change.percent).toFixed(2)])
+        for (const v of [change?.before, change?.held && x.fixed_context ? 'Reconfirm inputs' : x.value ?? 'Held', change?.delta, change?.percent == null ? null : Number(change.percent).toFixed(2)])
             row.insertCell().textContent = v ?? '—'
     }
     const sources = element('details')
@@ -218,6 +218,7 @@ async function calculate() {
     const token = ++sequence
     notice('Working…')
     $('report').replaceChildren()
+    links.clear()
     try {
         controls()
         const out = await api('evaluate', {
