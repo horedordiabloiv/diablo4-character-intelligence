@@ -8,7 +8,7 @@ from equipment import match_line
 from evaluator_v03 import evaluate as run_graph, decimal_string
 
 ROOT = Path(__file__).parent
-PIN = '63c58372d504f557aec34b1aeb4d286f6ef388fc0b13535ec72fa42aaa93a6db'
+PIN = '6cca5f5ed088b9c61b1d53a5c77ddfe97324a4765455df6a7ed31faa9d2e315f'
 
 
 def definitions(path=ROOT / 'mechanics.json', pin=PIN):
@@ -43,6 +43,18 @@ class Graph:
             window_policy='none', display_places=places)
         return dict(kind='rule', ref=key, event=key, unit=unit)
 
+    def rank(self, name, purchased, grants, table, places=4):
+        links = [self.source('purchased/'+name, 'ranks', purchased, 'manual purchase')]
+        for key, value, when in grants:
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError('Invalid grant')
+            links.append(self.source('grant/'+key+'/'+name, 'ranks', value, key, when))
+        rank = self.rule(name+' rank', 'ranks', links, places=0)
+        key = name+' coefficient'
+        coefficient = self.rule(key, '1', [rank], places=places)
+        self.rules[key].update(operation='rank_lookup', bucket='descriptive', table=table or {})
+        return coefficient
+
     def run(self):
         bundle = dict(bundle=self.version, scope='synthetic', rules=list(self.rules.values()),
                       events=[dict(ref=k) for k in self.sources.keys() | self.rules.keys()])
@@ -69,33 +81,34 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
     c, data = character, mechanics_data
     scenario = deepcopy(scenario)
     if (c['schema'] != 1 or data['schema'] != 1 or c['client'] != data['client']
-            or c['mechanics'] != data['revision'] or (data['reference'] != data['client'] and not getattr(class_implementation, 'qualification', None))):
+            or c['mechanics'] != data['revision'] or (data['reference'] != data['client'] and data.get('qualification') != [c['client'], data['reference'], 'provisional'] or not data.get('applicability'))):
         raise ValueError('Incompatible schema, client or reference')
     # The comparison contract includes the class even when no rules are available.
     info = dict(character=c['id'], revision=c['revision'], client=c['client'], scenario=scenario,
                 reference=data['reference'], mechanics=data['revision'], source=data['source'])
+    info.update(applicability=data['applicability'], qualification=data.get('qualification'))
     info['class'] = c['class']
     info['data_digest'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     info['configuration_digest'] = hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
     plugin = class_implementation
     if plugin and plugin.key != c['class']:
         raise ValueError('Wrong class implementation')
-    if plugin and hasattr(plugin, 'evaluate_fixture'):
-        return dict(plugin.evaluate_fixture(c, scenario, data), metadata=info)
-    if data['client'] != 'synthetic':
-        raise ValueError('Demo rules require synthetic inputs')
     if not isinstance(scenario, dict) or not all(
-            v is None or type(v) is bool for v in scenario.values()):
+            k.strip() and (v is None or type(v) is bool) for k,v in scenario.items()):
         raise ValueError('Use true, false or null for conditions')
     for key in ('base','skills','class_config','equipment','assignments','paragon'):
         if not isinstance(c[key], dict):
             raise ValueError(key+' must be an object')
     graph = Graph(c, scenario, data)
+    if set(c['assignments']) - set(data['slots']):
+        raise ValueError('Unsupported equipment slot')
     items = dict(equipped(c))
     effects = [('item/'+k, v) for k, v in items.items()]
     effects += [('node/'+k, v) for k, v in c['paragon'].items()]
     warnings = []
     for key, effect in [('base', {'stats':c['base']}), *effects]:
+        if 'when' in effect and (not isinstance(effect['when'], str) or not effect['when'].strip()):
+            raise ValueError('Invalid condition')
         for stat in effect['stats'].keys() | effect.get('lines', {}).keys():
             if stat not in data['stats']:
                 warnings.append(f'{key} / {stat} has no definition')
@@ -144,4 +157,9 @@ def compare(before, after):
             old, new = Decimal(left['value']), Decimal(right['value'])
             changes[key] = dict(before=str(old), after=str(new), delta=str(new-old),
                                 percent=str((new-old)*100/old) if old else None)
+    for key, change in changes.items():
+        old = {e['ref'] for e in before['forward'].get(key, [])}
+        new = {e['ref'] for e in after['forward'].get(key, [])}
+        if old != new:
+            change.update(removed=sorted(old-new), added=sorted(new-old))
     return changes

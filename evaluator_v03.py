@@ -111,6 +111,8 @@ def evaluate(bundle, scenario, *, operations=None):
                 raise ValueError(f"duplicate input binding in {ref}")
             keys.add((kind, target))
             when = binding.get("when")
+            if when is not None and (not isinstance(when, str) or not when.strip()):
+                raise ValueError("Malformed condition key")
             state = scenario["conditions"].get(when) if when else True
             if state is not True and state is not False and state is not None:
                 raise ValueError("condition states must be true, false or null")
@@ -124,14 +126,14 @@ def evaluate(bundle, scenario, *, operations=None):
                 reason = "missing or stale revision"
             elif kind == "source" and record["context"] != context:
                 reason = "configuration, window or weapon mismatch"
-            elif kind == "source" and record["readiness"] != "available":
-                reason = "source " + record["readiness"]
             elif record["event"] != binding["event"] or record["unit"] != binding["unit"]:
                 reason = "event or unit mismatch"
             elif state is None:
                 reason = "condition unknown"
             elif state is False:
-                row["status"] = "inactive"
+                row.update(status="inactive", reason="condition false")
+            elif kind == "source" and record["readiness"] != "available":
+                reason = "source " + record["readiness"]
             elif kind == "rule":
                 dependency = run(target)
                 if dependency["status"] != "ready":
@@ -166,6 +168,17 @@ def evaluate(bundle, scenario, *, operations=None):
             expected = [] if rule["unit"] == "1" else [rule["unit"]]
             if rule["bucket"] != "multiplicative" or dimensional != expected:
                 raise ValueError("invalid multiplicative unit contract")
+        elif operation == "rank_lookup":
+            if units != ["ranks"] or rule["unit"] != "1" or rule["bucket"] != "descriptive":
+                raise ValueError("Invalid rank lookup")
+            if values:
+                index = str(int(values[0]))
+                entry = rule["table"].get(index)
+                rows[0]["index"] = index
+                if entry is None:
+                    holds.append({"ref": ref, "reason": "missing coefficient at rank " + index})
+                else:
+                    values = [decimal_string(str(entry))]
         elif operation == "mean":
             if rule["bucket"] != "descriptive" or units != [rule["unit"]] * 2:
                 raise ValueError("invalid range midpoint contract")
