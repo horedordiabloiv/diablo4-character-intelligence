@@ -14,11 +14,15 @@ jobs:
     name: Public unittest suite
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python --version
-      - run: python -m unittest -v
+      - name: Run public tests
+        shell: bash
+        run: |
+          echo "::notice::$(python --version)"
+          python -m unittest -v 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          grep '^Ran [1-9][0-9]* tests\? in ' "$RUNNER_TEMP/tests.log" | sed 's/^/::notice::/'
