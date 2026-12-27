@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "revision": "demo-1",
+  "client": "synthetic",
+  "reference": "synthetic",
+  "source": "Original illustrative inputs. No game data or verified gameplay values.",
+  "stats": {
+    "Strength": "points",
+    "Armor": "points",
+    "Critical chance": "percentage-points"
+  },
+  "armor_per_strength": "2",
+  "classes": {
+    "Barbarian": {
+      "skills": {
+        "Whirlwind": {
+          "max": 20,
+          "table": {
+            "18": "1.8",
+            "21": "2.1"
+          }
+        }
+      },
+      "weapon_slots": [
+        "Main Hand",
+        "Off Hand"
+      ],
+      "techniques": [
+        "Axe",
+        "Sword"
+      ]
+    }
+  },
+  "slots": [
+    "Hands",
+    "Ring",
+    "Main Hand",
+    "Off Hand",
+    "Head",
+    "Torso",
+    "Legs",
+    "Feet",
+    "Neck"
+  ],
+  "applicability": "illustration"
+}
