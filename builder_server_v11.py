@@ -13,7 +13,9 @@ class Application:
     def __init__(self, folder, extension=None, authorize=False):
         self.packs = {}
         self.seeds = json.loads((ROOT/'characters.json').read_text())
-        self.install(definitions(), CLASSES, {})
+        demo=definitions()
+        self.default=demo['revision']
+        self.install(demo, CLASSES, {})
         if extension:
             data, classes, panels, records = extension.register(authorize)
             self.install(data, classes, panels)
@@ -30,7 +32,7 @@ class Application:
         self.packs[key] = data, classes, panels
 
     def catalog(self):
-        return dict(rows=self.store.history(), packs={
+        return dict(default=self.default, rows=self.store.history(), packs={
             key:dict(client=d['client'], mechanics=key, classes=d['classes'], panels=panels)
             for key,(d,classes,panels) in self.packs.items()})
 
@@ -62,6 +64,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.send(403, 'Local origin required')
+        if self.path == '/panels.js':
+            raw=(ROOT/'panels.js').read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type','text/javascript; charset=utf-8')
+            self.end_headers()
+            return self.wfile.write(raw)
         if self.path == '/':
             return self.send(200, (ROOT/'builder_v11.html').read_bytes(), True)
         if self.path == '/catalog':

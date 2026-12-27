@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Character Builder · Synthetic workshop</title>
+<title>Character Builder · Experimental</title>
 <style>
 :root{color-scheme:dark;--bg:#151719;--panel:#202327;--line:#40464c;--text:#eceeef;--muted:#a4acb4;--accent:#d2b47e;--ok:#87c9a0;--warn:#e4b975}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,Segoe UI,sans-serif}header{padding:20px 26px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}h1{font-size:25px;margin:2px 0;font-weight:650}h2{font-size:19px;margin:0 0 12px}h3{font-size:15px;margin:10px 0}p{margin:6px 0;color:var(--muted)}small,.muted{color:var(--muted)}button,input,select,textarea{font:inherit;border:1px solid var(--line);background:#17191c;color:var(--text);border-radius:5px;padding:7px 9px}button{cursor:pointer}button:hover{border-color:var(--accent)}button.primary{background:#d2b47e;color:#16191a;border-color:#d2b47e;font-weight:650}button:disabled{opacity:.4;cursor:not-allowed}input[type=number]{width:95px}nav{display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid var(--line);padding:9px 26px;position:sticky;top:0;background:var(--bg);z-index:5}nav button[aria-selected=true]{border-color:var(--accent);color:var(--accent)}main{max-width:1500px;margin:auto;padding:20px 26px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.metric{border:1px solid var(--line);border-radius:6px;padding:10px}.number{font-size:21px;font-weight:650}.bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}.status{padding:8px 12px;border:1px solid var(--line);border-radius:6px;color:var(--warn)}.status.ok{color:var(--ok)}.status.error{color:#ee9c98}.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(250px,1fr);gap:15px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:normal}th,td{text-align:left;border-bottom:1px solid var(--line);padding:8px 9px;vertical-align:top}th{color:var(--muted);font-size:12px}td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td button{padding:3px 7px}tr:hover td{background:#292c30}.held{color:var(--warn)}.field{display:flex;flex-direction:column;gap:4px;margin:8px 0}.field input,.field select{width:100%;max-width:430px}.scroll{max-height:510px;overflow:auto}.equip{display:grid;grid-template-columns:120px minmax(180px,1fr) auto;gap:8px;align-items:center;margin:8px 0}.equip select{width:100%}.skill{padding:10px 0;border-bottom:1px solid var(--line)}.skill label{display:inline-flex;align-items:center;gap:5px}.tag{font-size:12px;color:var(--muted)}.map{max-width:100%;height:540px;overflow:auto;background:#17191c;border:1px solid var(--line);border-radius:7px}.map svg{width:100%;min-width:680px;height:100%;min-height:470px}.node{cursor:pointer}.node circle,.node rect{stroke:#687077;stroke-width:.08;fill:#262a2f}.node.selected circle,.node.selected rect{fill:#9f865b;stroke:#f0cd8e;stroke-width:.12}.node.rare circle{stroke:#ebc15e}.node.magic circle{stroke:#6ca6d9}.node.legendary circle{stroke:#cc8448}.node.glyph_socket circle{stroke:#ae85e4}.node.gate rect{stroke:#ccc}.node:focus{outline:none}.node:focus circle,.node:focus rect{stroke:white;stroke-width:.16}.node:hover{filter:brightness(1.6)}.node.fixed{cursor:default}.edge{stroke:#3b4249;stroke-width:.055}.edge.on{stroke:#bdab84;stroke-width:.12}.board-title{font-size:1px;fill:#ddd}.radius{fill:#ae85e419;stroke:#ae85e4;stroke-width:.06;stroke-dasharray:.3 .2}.delta{font-weight:600}.positive{color:#87c9a0}.negative{color:#ee9c98}.trace{font-size:12px;overflow-wrap:anywhere}.warning{color:var(--warn)}iframe{width:100%;height:78vh;border:1px solid var(--line);background:white}pre{white-space:pre-wrap;overflow-wrap:anywhere}.hide{display:none!important}@media(max-width:800px){main{padding:12px}.two{grid-template-columns:1fr}header{padding:14px}.equip{grid-template-columns:100px minmax(120px,1fr) auto}nav{padding:8px}.map{height:460px}}
@@ -13,142 +13,291 @@ small{color:var(--muted)}#evaluate{color:#151719;background:var(--accent)}
 input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 @media(max-width:850px){.columns{grid-template-columns:1fr}}
 </style>
-<header><div><small>CHARACTER INTELLIGENCE　 /　 SYNTHETIC WORKSHOP</small>
-<h1>Character Builder</h1>Illustrative values only. No verified game mechanics or performance estimates.</div></header>
+<header><div><small>CHARACTER INTELLIGENCE　 /　 EXPERIMENTAL BUILDER</small>
+<h1>Character Builder</h1>Fixed scenario inputs. No verified game mechanics or performance estimates.</div></header>
 <main>
 <div class="row"><label>Saved revision <select id="saved"></select></label>
 <button id="new">New character</button><button id="copy">Save a copy</button>
 <button id="save">Save revision</button><button id="reset">Reset draft</button></div>
-<div class="columns">
+<div id="panels"></div><div class="columns">
 <section><h2>Build planner</h2>
 <div class="row"><label>Name <input id="name"></label><label>Class <input id="class"></label></div>
 <div id="controls"></div>
-<p class="muted">Edit inputs below. Set an assignment to null to remove an item. Reset restores your selected revision.</p>
+<p class="muted">Edit inputs below. Set an assignment to null to remove an item. Reset restores the loaded draft.</p>
 <div id="fields"></div></section>
 <section><h2>Comparison</h2>
 <label>Compare with <select id="against"></select></label>
 <div class="row"><button id="evaluate">Recalculate</button><span id="message" role="status"></span></div>
 <div id="report"></div></section>
 </div></main>
-<script>
-const $=id=>document.getElementById(id)
-let rows,classes,base,sequence=0
-const fields={assignments:'Equipment slots',equipment:'Item instances',base:'Base statistics',skills:'Purchased ranks',paragon:'Paragon nodes',scenario:'Conditions',class_config:'Class configuration'}
-function element(tag,text){
-  const e=document.createElement(tag)
-  if(text!==undefined)e.textContent=text
-  return e
+<script src="/panels.js"></script><script>
+const $ = id => document.getElementById(id)
+let defaultPack, rows, packs, classes, base, sequence = 0,
+    working, update
+const fields = {
+    assignments: 'Equipment slots',
+    equipment: 'Item instances',
+    base: 'Base statistics',
+    skills: 'Purchased ranks',
+    paragon: 'Paragon nodes',
+    scenario: 'Conditions',
+    class_config: 'Class configuration'
 }
-function notice(message){$('message').textContent=message}
-async function api(path,body){
-  const r=await fetch('/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
-  const data=await r.json()
-  if(!r.ok)throw Error(data)
-  return data
+
+function element(tag, text) {
+    const e = document.createElement(tag)
+    if (text !== undefined) e.textContent = text
+    return e
 }
-function draft(){
-  const c={...base,name:$('name').value,class:$('class').value}
-  for(const key in fields)c[key]=JSON.parse($(key).value)
-  return c
+
+function notice(message) {
+    $('message').textContent = message
 }
-function controls(){
-  const box=$('controls')
-  box.replaceChildren()
-  const spec=Object.hasOwn(classes,$('class').value)?classes[$('class').value]:null
-  if(!spec){box.append(element('p','Class mechanics unsupported. Shared subtotals remain available.'));return}
-  const values=JSON.parse($('class_config').value)
-  for(const [key,options] of Object.entries({weapon:spec.weapon_slots,technique:spec.techniques})){
-    const label=element('label',key==='weapon'?'Weapon assignment ':'Technique (stored only) ')
-    const select=element('select')
-    select.add(new Option('Unset',''))
-    for(const v of options)select.add(new Option(v,v))
-    select.value=values[key]??''
-    select.onchange=()=>{
-      values[key]=select.value||null
-      $('class_config').value=JSON.stringify(values,null,2)
-      changed()
+async function api(path, body) {
+    const r = await fetch('/' + path, body ? {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+    } : {})
+    const data = await r.json()
+    if (!r.ok) throw Error(data)
+    return data
+}
+
+function draft() {
+    const c = {
+        ...base,
+        name: $('name').value,
+        class: $('class').value
     }
-    label.append(select)
-    box.append(label)
-  }
-}
-function changed(){sequence++;notice('Draft changed · recalculate');$('report').replaceChildren()}
-function edit(c){
-  base=c
-  $('name').value=c.name
-  $('class').value=c.class
-  $('fields').replaceChildren()
-  for(const [key,title] of Object.entries(fields)){
-    const d=element('details'), input=element('textarea')
-    input.id=key
-    input.setAttribute('aria-label',title)
-    input.value=JSON.stringify(c[key],null,2)
-    input.rows=Math.min(18,input.value.split('\n').length+1)
-    d.append(element('summary',title),input)
-    d.open=key==='assignments'
-    $('fields').append(d)
-  }
-  $('save').disabled=!c.id
-  $('copy').textContent=c.id?'Save a copy':'Create character'
-  controls()
-  calculate()
-}
-function show(out){
-  const box=$('report')
-  box.replaceChildren(element('small',out.metadata.mechanics+' · '+out.metadata.source))
-  for(const warning of out.unsupported)box.append(element('p',warning))
-  if(out.comparison_hold)box.append(element('p',out.comparison_hold))
-  const table=element('table')
-  const header=table.insertRow()
-  for(const h of ['Output','Before','Draft','Change','%'])header.append(element('th',h))
-  for(const [key,x] of Object.entries(out.results)){
-    const row=table.insertRow(), change=out.changes?.[key]
-    const d=element('details')
-    d.append(element('summary',key),element('small',x.unit))
-    for(const edge of out.forward[key]){
-      const source=out.sources[edge.ref]||out.results[edge.ref]
-      d.append(element('p',[edge.ref,source?.value??'unknown',edge.expected_unit,edge.status,edge.condition].filter(Boolean).join(' · ')))
+    if (update) return {
+        ...working,
+        name: c.name
     }
-    for(const hold of x.holds)d.append(element('p',hold.ref+' · '+hold.reason))
-    row.insertCell().append(d)
-    for(const v of [change?.before,x.value??'Held',change?.delta,change?.percent==null?null:Number(change.percent).toFixed(2)])
-      row.insertCell().textContent=v??'—'
-  }
-  const details=element('details')
-  details.append(element('summary','Sources, dependencies and holds'),element('pre',JSON.stringify(out,null,2)))
-  box.append(table,element('small','Expand an output for contributors. Dashes indicate unavailable comparisons or zero percentage bases.'),details)
+    for (const key in fields) c[key] = JSON.parse($(key).value)
+    return c
 }
-async function calculate(){
-  const token=++sequence
-  try{
+
+function controls() {
+    const box = $('controls')
+    box.replaceChildren()
+    const spec = Object.hasOwn(classes, $('class').value) ? classes[$('class').value] : null
+    if (update) return
+    if (!spec) {
+        box.append(element('p', 'Class mechanics unsupported. Shared subtotals remain available.'));
+        return
+    }
+    const values = JSON.parse($('class_config').value)
+    for (const [key, options] of Object.entries({
+            weapon: spec.weapon_slots,
+            technique: spec.techniques
+        })) {
+        if (!options) continue
+        const label = element('label', key === 'weapon' ? 'Weapon assignment ' : 'Technique (stored only) ')
+        const select = element('select')
+        select.add(new Option('Unset', ''))
+        for (const v of options) select.add(new Option(v, v))
+        select.value = values[key] ?? ''
+        select.onchange = () => {
+            values[key] = select.value || null
+            $('class_config').value = JSON.stringify(values, null, 2)
+            changed()
+        }
+        label.append(select)
+        box.append(label)
+    }
+}
+
+function changed() {
+    links.clear();
+    sequence++;
+    notice('Draft changed · recalculate');
+    $('report').replaceChildren()
+}
+
+function edit(c) {
+    links.clear()
+    base = c
+    working = structuredClone(c)
+    update = null
+    $('panels').replaceChildren()
+    const pack = packs[c.mechanics]
+    classes = pack?.classes || {}
+    const advanced = Object.hasOwn(classes, c.class) && classes[c.class].advanced
+    $('class').disabled = !!advanced
+    if (advanced) update = panels(pack.panels, working, $('panels'), changed, focusTrace, notice)
+    $('fields').parentElement.querySelector('p').hidden = !!advanced
+    $('name').value = c.name
+    $('class').value = c.class
+    $('fields').replaceChildren()
+    if (!update)
+        for (const [key, title] of Object.entries(fields)) {
+            const d = element('details'),
+                input = element('textarea')
+            input.id = key
+            input.setAttribute('aria-label', title)
+            input.value = JSON.stringify(c[key], null, 2)
+            input.rows = Math.min(18, input.value.split('\n').length + 1)
+            d.append(element('summary', title), input)
+            d.open = key === 'assignments'
+            $('fields').append(d)
+        }
+    $('save').disabled = !c.id || c.locked === true
+    $('copy').textContent = c.id ? 'Save a copy' : 'Create character'
     controls()
-    const out=await api('evaluate',{draft:draft(),before:rows[$('against').value]})
-    if(token===sequence){show(out);notice('Calculated')}
-  }catch(e){if(token===sequence){$('report').replaceChildren();notice(e.message)}}
+    calculate()
 }
-async function load(target){
-  ;({rows,classes}=await api('catalog'))
-  for(const id of ['saved','against']){
-    $(id).replaceChildren()
-    rows.forEach((r,i)=>$(id).add(new Option(r.name+' · '+r.class+' · '+r.id.slice(0,7)+' / r'+r.revision,i)))
-    $(id).value=target?rows.findIndex(r=>r.id===target.id&&r.revision===target.revision):0
-  }
-  edit(rows[$('saved').value])
+let links = new Map()
+
+function focusTrace(key) {
+    const target = links.get(key)
+    if (!target) return
+    if (target.parentElement.tagName === "DETAILS") target.parentElement.open = true
+    target.open = true
+    target.scrollIntoView({
+        block: 'center'
+    })
 }
-$('saved').onchange=()=>{$('against').value=$('saved').value;edit(rows[$('saved').value])}
-$('against').onchange=calculate
-$('reset').onclick=()=>edit(rows[$('saved').value])
-$('new').onclick=()=>edit({schema:1,id:'',revision:0,name:'',class:'',mechanics:rows[0].mechanics,client:rows[0].client,
-  base:{},skills:{},equipment:{},assignments:{},paragon:{},scenario:{},class_config:{}})
-for(const id of ['save','copy'])$(id).onclick=async()=>{
-  try{await load(await api(base.id?id:'new',{draft:draft()}))}catch(e){notice(e.message)}
+
+function jump(key, text) {
+    const b = element('button', text)
+    b.onclick = () => focusTrace(key)
+    return b
 }
-$('evaluate').onclick=calculate
-document.addEventListener('input',e=>{
-  if(e.target.matches('input,textarea')){
-    changed()
-    if(['class','class_config'].includes(e.target.id))try{controls()}catch(e){notice(e.message)}
-  }
+
+function show(out) {
+    links.clear()
+    if (update) update(out)
+    const box = $('report')
+    box.replaceChildren(element('small', out.metadata.mechanics + ' · ' + out.metadata.source + ' · ' + out.metadata.assumptions + ' · Measurements ' + out.metadata.measurements))
+    for (const warning of out.unsupported) box.append(element('p', warning))
+    if (out.comparison_hold) box.append(element('p', out.comparison_hold))
+    const table = element('table')
+    const header = table.insertRow()
+    for (const h of ['Output', 'Before', 'Draft', 'Change', '%']) header.append(element('th', h))
+    const entries = Object.entries(out.results).sort(([a, x], [b, y]) => Number(!!y.labels) - Number(!!x.labels))
+    for (const [key, x] of entries) {
+        const row = table.insertRow(),
+            change = out.changes?.[key]
+        const d = element('details')
+        links.set(key, d)
+        for (const label of x.labels || []) links.set(label, d)
+        d.append(element('summary', x.labels?.join(' / ') || key), element('small', [key, x.unit, x.qualification, x.basis].filter(Boolean).join(' · ')))
+        for (const dep of out.reverse[key] || []) d.append(jump(dep.rule, 'Used by ' + dep.rule))
+        if (change?.held) d.append(element('p', change.held))
+        for (const lost of change?.removed || []) d.append(element('p', 'Removed ' + lost))
+        for (const edge of out.forward[key]) {
+            const source = out.sources[edge.ref] || out.results[edge.ref]
+            d.append(jump(edge.ref, [edge.ref, source?.value ?? 'unknown', edge.expected_unit, edge.status, edge.condition].filter(Boolean).join(' · ')))
+        }
+        for (const hold of x.holds) d.append(element('p', hold.ref + ' · ' + hold.reason))
+        row.insertCell().append(d)
+        for (const v of [change?.before, x.value ?? 'Held', change?.delta, change?.percent == null ? null : Number(change.percent).toFixed(2)])
+            row.insertCell().textContent = v ?? '—'
+    }
+    const sources = element('details')
+    sources.append(element('summary', 'Source occurrences'))
+    for (const [key, x] of Object.entries(out.sources)) {
+        const item = element('details')
+        links.set(key, item)
+        item.append(element('summary', key), element('p', (x.value ?? 'Unknown') + ' ' + x.unit), element('pre', JSON.stringify(x.evidence, null, 2)))
+        for (const dep of out.reverse[key] || []) item.append(jump(dep.rule, 'Used by ' + dep.rule))
+        sources.append(item)
+    }
+    box.append(sources)
+    const details = element('details')
+    details.append(element('summary', 'Sources, dependencies and holds'))
+    details.ontoggle = () => {
+        if (details.open && !details.querySelector('pre')) details.append(element('pre', JSON.stringify(out, null, 2)))
+    }
+    box.append(table, element('small', 'Expand an output for contributors. Dashes indicate unavailable comparisons or zero percentage bases.'), details)
+}
+async function calculate() {
+    const token = ++sequence
+    notice('Working…')
+    $('report').replaceChildren()
+    try {
+        controls()
+        const out = await api('evaluate', {
+            draft: draft(),
+            before: rows[$('against').value]
+        })
+        if (token === sequence) {
+            show(out);
+            notice('Calculated')
+        }
+    } catch (e) {
+        if (token === sequence) {
+            $('report').replaceChildren();
+            notice(e.message)
+        }
+    }
+}
+async function load(target) {
+    const token = sequence
+    const catalog = await api('catalog')
+    if (token !== sequence) return;
+    ({
+        rows,
+        packs,
+        default: defaultPack
+    } = catalog)
+    for (const id of ['saved', 'against']) {
+        $(id).replaceChildren()
+        rows.forEach((r, i) => $(id).add(new Option(r.name + ' · ' + r.class + ' · ' + r.id.slice(0, 7) + ' / r' + r.revision, i)))
+        $(id).value = target ? rows.findIndex(r => r.id === target.id && r.revision === target.revision) : 0
+    }
+    edit(rows[$('saved').value])
+}
+$('saved').onchange = () => {
+    $('against').value = $('saved').value;
+    edit(rows[$('saved').value])
+}
+$('against').onchange = calculate
+$('reset').onclick = () => {
+    $('against').value = $('saved').value;
+    edit(base)
+}
+$('new').onclick = () => edit({
+    schema: 1,
+    id: '',
+    revision: 0,
+    name: '',
+    class: '',
+    mechanics: defaultPack,
+    client: packs[defaultPack].client,
+    base: {},
+    skills: {},
+    equipment: {},
+    assignments: {},
+    paragon: {},
+    scenario: {},
+    class_config: {}
 })
-load().catch(e=>notice(e.message))
+for (const id of ['save', 'copy']) $(id).onclick = async () => {
+    const token = ++sequence
+    notice('Working…')
+    try {
+        const saved = await api(base.id ? id : 'new', {
+            draft: draft()
+        })
+        if (token === sequence) await load(saved)
+    } catch (e) {
+        if (token === sequence) notice(e.message)
+    }
+}
+$('evaluate').onclick = calculate
+document.addEventListener('input', e => {
+    if (e.target.matches('input,textarea') && !e.target.closest('#panels')) {
+        changed()
+        if (['class', 'class_config'].includes(e.target.id)) try {
+            controls()
+        } catch (e) {
+            notice(e.message)
+        }
+    }
+})
+load().catch(e => notice(e.message))
 </script></html>

@@ -33,6 +33,13 @@ class Store:
                     record['parent'] = current[-1]['parent']
             else:
                 raise ValueError('Stale revision. Save as a copy.')
+        if action == 'save' and current[-1].get('locked'):
+            raise ValueError('Copy the immutable original before saving')
+        record.pop('locked', None)
+        if action == 'save':
+            record['previous'] = [draft['id'],draft['revision']]
+        else:
+            record.pop('previous',None)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix('.tmp')
         tmp.write_text(json.dumps(history[len(self.seeds):]+[record], allow_nan=False), 'utf8')
