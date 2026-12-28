@@ -193,9 +193,12 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
         "Fixed inputs. No performance ranking, validated prediction or sustain inference."
     )
     graph = Graph(c, scenario, data)
-    if set(c["assignments"]) - set(data["slots"]):
-        raise ValueError("Unsupported equipment slot")
     warnings = []
+    unsupported = set(c["assignments"]) - set(data["slots"])
+    if unsupported:
+        if "imported_from" not in c or any(c["assignments"][k] is not None for k in unsupported):
+            raise ValueError("Unsupported equipment slot")
+        warnings.extend("Unsupported empty slot: " + slot for slot in sorted(unsupported))
     if "stats" in data:
         warnings.extend(shared(graph, c, scenario, data))
     finish = None
@@ -263,12 +266,15 @@ def shared(graph, c, scenario, data):
     ):
         if not isinstance(c[key], dict):
             raise ValueError(key + " must be an object")
-    if any(v.get("slot") not in data["slots"] for v in c["equipment"].values()):
-        raise ValueError("Unsupported equipment slot")
     items = dict(equipped(c))
+    warnings = []
+    for key, item in c["equipment"].items():
+        if item.get("slot") not in data["slots"]:
+            if "imported_from" not in c or key in items:
+                raise ValueError("Unsupported equipment slot")
+            warnings.append(f"Unequipped {key}: unsupported slot {item['slot']}. Item retained.")
     effects = [("item/" + k, v) for k, v in items.items()]
     effects += [("node/" + k, v) for k, v in c["paragon"].items()]
-    warnings = []
     for key, effect in [("base", {"stats": c["base"]}), *effects]:
         if "when" in effect and (
             not isinstance(effect["when"], str) or not effect["when"].strip()

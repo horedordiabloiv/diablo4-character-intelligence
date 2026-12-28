@@ -72,12 +72,17 @@ class Application:
         draft = configuration.read_document(raw)
         if not self.unavailable(draft):
             self._evaluate(draft)
-        return self.store.save(draft, "new")
+        return self.store.save(draft, "new", validate_record=configuration.export_saved)
 
     def unavailable(self, c):
         if c["mechanics"] not in self.packs:
             return "Mechanics pack unavailable"
         data, _, _ = self.packs[c["mechanics"]]
+        if (
+            self.pins[c["mechanics"]]
+            != hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        ):
+            raise ValueError("Installed mechanics changed")
         if data["client"] != c["client"]:
             return "Incompatible game client"
         if "imported_from" in c:
@@ -85,6 +90,9 @@ class Application:
                 return "Portable profile has no trusted local binding"
             if "stats" not in data:
                 return "Shared definitions unavailable for this configuration"
+            for slot, item in c["assignments"].items():
+                if item is not None and slot not in data["slots"]:
+                    return "Equipped slot unavailable: " + slot
         return None
 
     def check_draft(self, c):
@@ -101,7 +109,7 @@ class Application:
         if "imported_from" in c:
             if configuration.LOCAL.intersection(c) - {"id", "revision", *protected}:
                 raise ValueError("Unexpected local metadata on imported draft")
-            configuration.export_saved(c)
+            configuration.validate({k: v for k, v in c.items() if k not in configuration.LOCAL})
 
     def save(self, draft, action):
         if (action == "new") != (draft["id"] == ""):
@@ -114,7 +122,8 @@ class Application:
             self._evaluate(draft)
         elif "imported_from" not in draft:
             raise ValueError(reason)
-        return self.store.save(draft, action)
+        check = configuration.export_saved if "imported_from" in draft else None
+        return self.store.save(draft, action, validate_record=check)
 
     def calculate(self, c):
         self.check_draft(c)
@@ -125,11 +134,6 @@ class Application:
 
     def _evaluate(self, c):
         data, classes, _ = self.packs[c["mechanics"]]
-        if (
-            self.pins[c["mechanics"]]
-            != hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-        ):
-            raise ValueError("Installed mechanics changed")
         if "imported_from" in c and c["mechanics"] != self.default:
             # No extension privileges flow from portable input.
             classes = {}

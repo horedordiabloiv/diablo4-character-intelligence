@@ -4,7 +4,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from builder_v11 import equipped
-from exact_json import dumps, loads
+from exact_json import dumps, loads, ordered_range
 
 FORMAT = "character-builder/configuration"
 MAX_BYTES = 256 * 1024
@@ -27,7 +27,39 @@ RESERVED = (LOCAL - {"id", "revision"}) | {
     "access_token", "measurement", "extension", "enable_measurements",
     "observation", "observed_totals", "derived_totals", "measurement_overrides",
     "authorized", "runtime", "private_key", "api_token", "overrides",
+    "calculated_totals", "calculated", "computed_totals", "calculated_outputs",
+    "observed", "observation_overrides", "observed_overrides", "measurement_authority",
+    "auth", "auth_token", "refresh_token", "bearer_token", "client_secret",
+    "access_key", "secret_key", "credential", "local_secret", "local_secrets",
+    "authorization_header", "runtime_authority", "api_secret", "enable_extensions",
+    "observation_override", "measurement_override", "measurement_enabled",
+    "calculation_overrides", "calculated_values", "derived_outputs", "runtime_permissions",
 }
+
+
+def normalized(key):
+    return re.sub("[^a-z0-9]", "", key.casefold())
+
+
+RESTRICTED = {normalized(key) for key in RESERVED}
+
+
+def portable_data(value):
+    # Only project trusted local records. Imported data must pass unchanged
+    # through the schema checks instead of silently losing fields.
+    if isinstance(value, dict):
+        return {k: portable_data(v) for k, v in value.items()
+                if normalized(k) not in RESTRICTED}
+    if isinstance(value, list):
+        return [portable_data(v) for v in value]
+    return value
+
+
+def fields(obj, allowed, field):
+    extra = mapping(obj, field).keys() - allowed
+    require(not extra, f"Unknown {field} fields: " + ", ".join(sorted(extra)))
+    if "extensions" in obj:
+        mapping(obj["extensions"], "extensions")
 
 
 def require(ok, message):
@@ -51,7 +83,7 @@ def check_tree(value, depth=0):
     if isinstance(value, dict):
         for key, child in value.items():
             label(key, "field name")
-            require(key.lower() not in RESERVED, "Reserved local or unsafe field: " + key)
+            require(normalized(key) not in RESTRICTED, "Reserved local or unsafe field: " + key)
             count += check_tree(child, depth + 1)
     elif isinstance(value, list):
         for child in value:
@@ -84,26 +116,85 @@ def rank(value, field):
             f"{field} must be a nonnegative integer or null")
 
 
-def effect(obj, item):
-    mapping(obj, "Item or Paragon node")
+def array(value, field):
+    require(isinstance(value, list), f"{field} must be an array")
+    return value
+
+
+def effect(obj, item, profile):
+    allowed = {"stats", "lines", "grants", "when", "extensions"}
+    if item:
+        allowed.update({"id", "name", "slot", "unique", "range"})
+        if profile:
+            allowed.update({"affixes", "weapon_card", "ranks", "set_name", "charm_capacity"})
+    fields(obj, allowed, "item" if item else "Paragon node")
     if item:
         label(obj.get("slot"), "item slot")
-        if obj.get("unique") is not None:
-            label(obj["unique"], "unique identity")
-        bounds = obj.get("range")
-        if bounds is not None:
-            require(isinstance(bounds, list) and len(bounds) == 2
-                    and all(type(n) in (int, float, Decimal) for n in bounds)
-                    and 0 <= bounds[0] <= bounds[1], "Invalid item range")
+        for key in ("id", "name", "unique", "set_name"):
+            if obj.get(key) is not None:
+                label(obj[key], key)
+        if obj.get("range") is not None:
+            require(ordered_range(obj["range"]), "Invalid item range")
+        for affix in array(obj.get("affixes", []), "affixes"):
+            fields(affix, {"stat", "unit", "value"}, "affix")
+            for k in ("stat", "unit"):
+                label(affix.get(k), k)
+            number(affix.get("value"), "affix")
+        if "weapon_card" in obj:
+            card = obj["weapon_card"]
+            fields(card, {"low", "high", "aps"}, "weapon card")
+            for v in card.values():
+                number(v, "weapon card")
+            if card.get("low") is not None and card.get("high") is not None:
+                require(ordered_range([card["low"], card["high"]]), "Invalid weapon card range")
+        rank(obj.get("charm_capacity"), "charm capacity")
     if "when" in obj:
         label(obj["when"], "condition")
-    stats = mapping(obj.get("stats"), "stats")
+    stats = mapping(obj.get("stats", {} if profile else None), "stats")
     for v in stats.values():
         number(v, "stats")
     for key, v in mapping(obj.get("lines", {}), "lines").items():
         require(key not in stats and isinstance(v, str), "Expected one text line per stat")
-    for v in mapping(obj.get("grants", {}), "grants").values():
-        rank(v, "grant")
+    for key in ("grants", "ranks"):
+        for v in mapping(obj.get(key, {}), key).values():
+            rank(v, "grant")
+
+
+def validate_boards(c):
+    for glyph in c.get("glyphs", {}).values():
+        if glyph is not None:
+            fields(glyph, {"glyph", "radius", "level_index", "extensions"}, "glyph")
+            label(glyph.get("glyph"), "glyph")
+            for key in ("radius", "level_index"):
+                rank(glyph.get(key), key)
+    boards = c.get("attachments", {})
+    fields(boards, {"order", "links", "rotations", "extensions"}, "attachments")
+    for board in array(boards.get("order", []), "board order"):
+        label(board, "board")
+    for link in array(boards.get("links", []), "board links"):
+        require(len(array(link, "link")) == 2, "Expected two link endpoints")
+        for endpoint in link:
+            label(endpoint, "link endpoint")
+    for value in mapping(boards.get("rotations", {}), "rotations").values():
+        require(type(value) is int and 0 <= value <= 3, "Invalid board rotation")
+
+
+def validate_allocations(c, profile):
+    for value in c["skills"].values():
+        if profile and isinstance(value, dict):
+            fields(value, {"rank", "legacy_modifiers", "mods", "extensions"}, "skill")
+            rank(value.get("rank"), "skill")
+            rank(value.get("legacy_modifiers"), "legacy modifiers")
+            for v in mapping(value.get("mods", {}), "skill modifiers").values():
+                rank(v, "skill modifier")
+        else:
+            rank(value, "skill")
+    if profile and isinstance(c["paragon"], list):
+        for ref in c["paragon"]:
+            label(ref, "Paragon reference")
+    else:
+        for node in mapping(c["paragon"], "paragon").values():
+            effect(node, False, profile)
 
 
 def validate(c):
@@ -127,9 +218,7 @@ def validate(c):
             require(type(c[key]) in (dict, int, str), f"Invalid {key}")
     for v in c.get("gear_overrides", {}).values():
         number(v, "gear override")
-    for v in c.get("glyphs", {}).values():
-        if v is not None:
-            mapping(v, "glyph")
+    validate_boards(c)
     for v in c["base"].values():
         number(v, "base")
     for v in c["assignments"].values():
@@ -138,31 +227,25 @@ def validate(c):
     for key in ("weapon", "technique"):
         if c["class_config"].get(key) is not None:
             label(c["class_config"][key], key)
-    if c.get("profile") is not None:
-        # Profile inputs are data only. References can point to an absent
-        # inventory, and profile-specific nodes need not use the demo shape.
-        if type(c["profile"]) is not int:
-            label(c["profile"], "profile")
-        require(isinstance(c["paragon"], (dict, list)), "Invalid profile Paragon data")
-        for obj in c["equipment"].values():
-            mapping(obj, "profile item")
-        for v in c["skills"].values():
-            if isinstance(v, dict):
-                rank(v.get("rank"), "skill")
-                mapping(v.get("mods", {}), "skill modifiers")
-            else:
-                rank(v, "skill")
-        return
-    mapping(c["paragon"], "paragon")
+    if "extensions" in c["class_config"]:
+        mapping(c["class_config"]["extensions"], "class extensions")
+    rank(c["class_config"].get("expertise_rank"), "expertise rank")
+    profile = c.get("profile") is not None
+    if profile and type(c["profile"]) is not int:
+        label(c["profile"], "profile")
     for v in c["scenario"].values():
-        require(v is None or type(v) is bool, "Use true, false or null for conditions")
-    for v in c["skills"].values():
-        rank(v, "skill")
+        if profile:
+            require(not isinstance(v, (dict, list)), "Profile scenario values must be scalar")
+        else:
+            require(v is None or type(v) is bool, "Use true, false or null for conditions")
+    for v in c.get("conditions", {}).values():
+        require(not isinstance(v, (dict, list)), "Conditions must be scalar")
+    validate_allocations(c, profile)
     for item in c["equipment"].values():
-        effect(item, True)
-    for node in c["paragon"].values():
-        effect(node, False)
-    list(equipped(c))
+        effect(item, True, profile)
+    # Profile assignments can reference a separate, unavailable inventory.
+    if not profile:
+        list(equipped(c))
 
 
 def reference(source):
@@ -175,7 +258,7 @@ def reference(source):
 
 
 def export_saved(record):
-    config = {k: v for k, v in record.items() if k not in LOCAL}
+    config = portable_data({k: v for k, v in record.items() if k not in LOCAL})
     source = reference(dict(id=record["id"], revision=record["revision"]))
     document = dict(format=FORMAT, version=1, source=source, configuration=config)
     if "imported_from" in record:
@@ -204,8 +287,5 @@ def read_document(raw):
     source = reference(doc["source"])
     origin = reference(doc.get("origin", source))
     config = doc["configuration"]
-    # Future re-export adds a local UUID and an origin. Bound the canonical
-    # representation too, even when a compact UTF-8 input expands on encoding.
     validate(config)
-    encode_document(dict(doc, source={"id": "0" * 32, "revision": 1}, origin=origin))
     return dict(config, id="", revision=0, imported_from=source, import_origin=origin)

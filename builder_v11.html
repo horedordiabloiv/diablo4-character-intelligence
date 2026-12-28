@@ -15,7 +15,7 @@ input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 </style>
 <header><div><small>CHARACTER INTELLIGENCE　 /　 EXPERIMENTAL BUILDER</small>
 <h1>Character Builder</h1>Fixed scenario inputs. No verified game mechanics or performance estimates.</div></header>
-<main>
+<main><fieldset id="editor" disabled style="border:0;margin:0;padding:0;min-width:0">
 <div class="row"><label>Saved revision <select id="saved"></select></label>
 <button id="new">New character</button><button id="copy">Save a copy</button>
 <button id="save">Save revision</button><button id="reset">Reset draft</button></div>
@@ -37,7 +37,7 @@ input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 <label>Compare with <select id="against"></select></label>
 <div class="row"><button id="evaluate">Recalculate</button><span id="message" role="status"></span></div>
 <div id="report"></div></section>
-</div></main>
+</div></fieldset></main>
 <script src="/panels.js"></script><script>
 const $ = id => document.getElementById(id)
 let defaultPack, rows, packs, classes, base, sequence = 0,
@@ -72,7 +72,26 @@ function inputs(text) {
     })
 }
 
+// Scan complete strings (including escaped quotes) before parsing the object.
+// JSON.parse alone discards earlier occurrences before calling the reviver.
+function section(text) {
+    const objects = []
+    for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)) {
+        const token = match[0]
+        if (token === '{') objects.push(new Set())
+        else if (token === '}') objects.pop()
+        else if (token.endsWith(':') && objects.length) {
+            const key = JSON.parse(token.slice(0, -1))
+            const keys = objects.at(-1)
+            if (keys.has(key)) throw Error('Duplicate JSON field: ' + key.slice(0, 100))
+            keys.add(key)
+        }
+    }
+    return inputs(text)
+}
+
 async function api(path, body) {
+    if ($('editor').disabled && !['catalog', 'evaluate'].includes(path)) throw Error('Editor unavailable')
     const r = await fetch('/' + path, body ? {
         method: 'POST',
         headers: {
@@ -92,11 +111,14 @@ function draft() {
         name: $('name').value,
         class: $('class').value
     }
+    if (update && $('panels').querySelector('input:invalid')) {
+        throw Error('Correct the invalid numeric input before continuing.')
+    }
     if (update) return {
         ...working,
         name: c.name
     }
-    for (const key in fields) c[key] = inputs($(key).value)
+    for (const key in fields) c[key] = section($(key).value)
     return c
 }
 
@@ -114,7 +136,7 @@ function controls() {
         box.append(element('p', 'Class mechanics unsupported. Shared subtotals remain available.'));
         return
     }
-    const values = inputs($('class_config').value)
+    const values = section($('class_config').value)
     for (const [key, options] of Object.entries({
             weapon: spec.weapon_slots,
             technique: spec.techniques
@@ -165,7 +187,7 @@ function edit(c) {
     const advanced = Object.hasOwn(classes, c.class) && classes[c.class].advanced
     $('class').disabled = !!advanced
     if (advanced) {
-        working = JSON.parse(JSON.stringify(c))
+        working = inputs(JSON.stringify(c))
         update = panels(pack.panels, working, $('panels'), changed, focusTrace, notice)
     }
     $('fields').parentElement.querySelector('p').hidden = !!advanced
@@ -279,7 +301,10 @@ async function calculate() {
 async function load(target) {
     const token = sequence
     const catalog = await api('catalog')
-    if (token !== sequence) return;
+    if (token !== sequence) return
+    if (!catalog.rows?.length || !Object.hasOwn(catalog.packs, catalog.default)) {
+        throw Error('Incomplete catalog')
+    }
     ({
         rows,
         packs,
@@ -291,6 +316,7 @@ async function load(target) {
         $(id).value = target ? rows.findIndex(r => r.id === target.id && r.revision === target.revision) : 0
     }
     edit(rows[$('saved').value])
+    $('editor').disabled = false
 }
 $('saved').onchange = () => {
     $('against').value = $('saved').value;
@@ -345,6 +371,7 @@ $('export').onclick = async () => {
 }
 $('import').onclick = () => $('file').click()
 $('file').onchange = async () => {
+    if ($('editor').disabled) return
     const file = $('file').files[0]
     if (!file) return
     $('file').value = ''
@@ -376,5 +403,15 @@ document.addEventListener('input', e => {
         }
     }
 })
-load().catch(e => notice(e.message))
+function start() {
+    try {
+        const probe = '9007199254740993'
+        if (JSON.stringify(inputs(probe)) !== probe) throw Error()
+    } catch {
+        notice('Update your browser to one supporting JSON.rawJSON and JSON.parse source context, then reload.')
+        return
+    }
+    load().catch(e => notice('Cannot load the catalog. Check the local server and reload. ' + e.message))
+}
+start()
 </script></html>

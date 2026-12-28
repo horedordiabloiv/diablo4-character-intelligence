@@ -24,7 +24,7 @@ class Store:
             if identity not in used:
                 return identity
 
-    def save(self, draft, action):
+    def save(self, draft, action, *, validate_record=None):
         history = self.history()
         current = [r for r in history if r["id"] == draft["id"]]
         if action == "new":
@@ -54,6 +54,8 @@ class Store:
             record["previous"] = [draft["id"], draft["revision"]]
         else:
             record.pop("previous", None)
+        if validate_record is not None:
+            validate_record(record)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(

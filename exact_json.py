@@ -26,6 +26,15 @@ def _fraction(token):
     return approx if Decimal(str(approx)) == exact else exact
 
 
+def ordered_range(bounds):
+    """Compare the same decimal text used by the calculation graph."""
+    if (not isinstance(bounds, list) or len(bounds) != 2
+            or not all(type(n) in (int, float, Decimal) for n in bounds)):
+        return False
+    low, high = (Decimal(str(n)) for n in bounds)
+    return low.is_finite() and high.is_finite() and 0 <= low <= high
+
+
 def loads(text):
     return json.loads(text, parse_constant=_invalid, parse_float=_fraction,
                       object_pairs_hook=_object)

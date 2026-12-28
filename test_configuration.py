@@ -211,3 +211,177 @@ class ConfigurationTests(unittest.TestCase):
         saved = self.load(name=text, extensions={"unknown": text})
         self.assertEqual(self.app.saved(saved["id"], 1)["name"], text)
         self.assertEqual(json.loads(self.app.export(selection(saved)))["configuration"]["name"], text)
+
+
+class PortableRegressionTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.app = Application(folder.name)
+        self.path = self.app.store.path
+        self.raw = self.app.export(dict(id="example", revision=1))
+        self.doc = json.loads(self.raw)
+        self.config = self.doc["configuration"]
+        self.original = self.app.import_file(self.raw)
+
+    def import_current(self):
+        return self.app.import_file(exact_json.dumps(self.doc).encode())
+
+    def reject(self, operation, reason):
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, reason):
+            operation()
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_exact_ranges_on_import_draft_and_restart(self):
+        for pair, midpoint in [
+            ("[0.1,0.100000000000000001]", "0.1000"),
+            ("[0.099999999999999999,0.1]", "0.1000"),
+            ("[0.1,0.1]", "0.1000"),
+            ("[0.15,0.25]", "0.2000"),
+        ]:
+            with self.subTest(pair=pair):
+                item = self.config["equipment"]["c"]
+                item["range"] = exact_json.loads(pair)
+                imported = self.import_current()
+                edited = self.app.save(imported, "save")
+                reopened = Application(self.path.parent)
+                row = reopened.saved(edited["id"], 2)
+                self.assertEqual(reopened.calculate(row)["results"]["Card midpoint"]["value"], midpoint)
+                doc = exact_json.loads(reopened.export(selection(row)).decode())
+                self.assertEqual(doc["configuration"]["equipment"]["c"], item)
+                if item["range"][0] != item["range"][1]:
+                    item["range"].reverse()
+                    self.reject(self.import_current, "range")
+                    row["equipment"]["c"] = item
+                    self.reject(lambda: reopened.calculate(row), "range")
+                    self.reject(lambda: reopened.save(row, "save"), "range")
+                    self.reject(lambda: reopened.save(row, "copy"), "range")
+
+    def test_unresolved_inventory_across_pack_installation(self):
+        self.config.update(mechanics="extra")
+        self.config["class"] = "Unregistered"
+        spare = {"slot": "Future", "stats": {}}
+        self.config["equipment"]["spare"] = spare
+        first = self.import_current()
+        revision = self.app.save(dict(first, name="Later"), "save")
+        self.app = Application(self.path.parent)
+        data = dict(definitions(), revision="extra")
+        self.app.install(data, {}, {})
+        for row in [self.app.saved(revision["id"], 2), self.import_current()]:
+            result = self.app.calculate(row)
+            self.assertIn("Future", str(result["unsupported"]))
+            self.assertEqual(result["results"]["Strength"]["value"], "15.0000")
+            saved = self.app.save(dict(row, name="Installed"), "save")
+            copy = self.app.save(saved, "copy")
+            reopened = Application(self.path.parent)
+            doc = json.loads(reopened.export(selection(copy)))
+            self.assertEqual(doc["configuration"]["equipment"]["spare"], spare)
+        self.config["assignments"]["Future"] = "spare"
+        held = self.import_current()
+        with self.assertRaisesRegex(ValueError, "Equipped slot unavailable"):
+            self.app.calculate(held)
+        held["assignments"]["Future"] = None
+        self.assertEqual(self.app.calculate(self.app.save(held, "save"))["results"],
+                         result["results"])
+        self.config["assignments"]["Future"] = "a"
+        self.reject(self.import_current, "Incompatible assignment")
+        data["slots"].append("Future")
+        self.reject(lambda: self.app.save(copy, "save"), "Installed mechanics changed")
+
+    def test_local_fields_are_excluded_and_untrusted_fields_rejected(self):
+        record = deepcopy(self.original)
+        payload = {"unresolved": [0, None, {"tag": "example"}]}
+        local = {"apiKey": "dummy", "accessToken": "dummy", "privateKey": "dummy",
+                 "nested": [{"api_key": "dummy", "api-key": "dummy"}]}
+        record["extensions"] = dict(payload, **local)
+        record["equipment"]["a"]["calculated_totals"] = {"Strength": 999}
+        clean = configuration.export_saved(record)
+        self.assertNotIn(b"dummy", clean)
+        self.assertNotIn(b"calculated_totals", clean)
+        saved = self.app.import_file(clean)
+        self.assertEqual(saved["extensions"]["unresolved"], payload["unresolved"])
+        self.assertEqual(self.app.calculate(saved)["results"]["Strength"]["value"], "15.0000")
+        self.assertNotIn(b"dummy", self.app.export(selection(saved)))
+        for key in [*local, "Private-Key", "observationOverrides", "calculatedTotals"]:
+            with self.subTest(key=key):
+                self.config["extensions"] = {key: local.get(key, "dummy")}
+                self.reject(self.import_current, "Reserved")
+                self.reject(lambda: self.app.save(dict(saved, extensions=self.config["extensions"]),
+                                                  "copy"), "Reserved")
+        del self.config["extensions"]
+        for key in ("calculated_totals", "unrecognized"):
+            self.config["equipment"]["a"][key] = {}
+            self.reject(self.import_current, "Reserved|Unknown item")
+            del self.config["equipment"]["a"][key]
+
+    def test_profile_data_round_trip_without_local_authority(self):
+        value = Decimal("0.100000000000000001")
+        self.config.update(
+            profile=11, skills={"sample": {"rank": 1, "mods": {"branch": 0}}},
+            attachments={"order": ["board"], "rotations": {"board": 0}, "links": []},
+            glyphs={"board": {"glyph": "sample", "radius": 1, "level_index": None}},
+            paragon=["board:node"], scenario={"rate": value, "branch": None},
+            extensions={"counter": 9007199254740993, "values": [None, False, value]},
+        )
+        self.config["equipment"]["spare"] = {
+            "slot": "Other", "affixes": [{"stat": "sample", "unit": "points", "value": value}],
+            "weapon_card": {"low": 0.1, "high": value, "aps": 1},
+        }
+        row = self.import_current()
+        copied = self.app.save(dict(row, name="Updated"), "copy")
+        saved = self.app.save(copied, "save")
+        with self.assertRaisesRegex(ValueError, "trusted local binding"):
+            self.app.calculate(saved)
+        reopened = Application(self.path.parent)
+        exported = exact_json.loads(reopened.export(selection(saved)).decode())
+        self.assertEqual(exported["configuration"], dict(self.config, name="Updated"))
+
+    def test_validate_profile_before_holds(self):
+        malformed = [
+            {"equipment": {"a": {"slot": "Hands", "stats": False}}},
+            {"equipment": {"a": {"slot": False, "stats": {}}}},
+            {"scenario": {"flag": []}},
+            {"paragon": [None, False, 3]},
+            {"skills": {"skill": {"mods": {"bonus": True}}}},
+            {"attachments": {"links": [["a"]]}},
+            {"glyphs": {"board": {"glyph": "test", "radius": False}}},
+        ]
+        for pack in ("demo-1", "missing"):
+            self.config.update(mechanics=pack, profile=11)
+            saved = self.import_current()
+            for bad in [*malformed, {k: v for row in malformed for k, v in row.items()}]:
+                with self.subTest(pack=pack, fields=list(bad)):
+                    doc = dict(self.doc, configuration=dict(self.config, **bad))
+                    self.reject(lambda: self.app.import_file(json.dumps(doc).encode()), ".")
+                    self.reject(lambda: self.app.save(dict(saved, **bad), "save"), ".")
+
+    def test_final_envelope_limit_at_revision_transition(self):
+        limit = configuration.MAX_BYTES
+        extension = {str(i): "x" * 16000 for i in range(16)}
+        extension["label"] = "é"
+        trial = dict(self.original, extensions=extension)
+        extension["label"] += "y" * (limit - len(configuration.export_saved(trial)))
+        self.config["extensions"] = extension
+        row = self.import_current()
+        for revision in range(1, 10):
+            if revision > 1:
+                row = self.app.save(row, "save")
+            self.assertEqual(len(self.app.export(selection(row))), limit)
+        self.reject(lambda: self.app.save(row, "save"), "256 KiB")
+        copied = self.app.save(row, "copy")
+        self.assertEqual(copied["parent"], [row["id"], 9])
+        row["extensions"]["label"] += "z"
+        self.reject(lambda: self.app.save(row, "copy"), "256 KiB")
+        row["extensions"]["label"] = row["extensions"]["label"][:-2]
+        shorter = self.app.save(row, "copy")
+        current = self.app.save(row, "save")
+        self.assertEqual(current["revision"], 10)
+        reopened = Application(self.path.parent)
+        for saved in reopened.store.history():
+            size = len(reopened.export(selection(saved)))
+            self.assertLessEqual(size, limit)
+            if saved["id"] == shorter["id"]:
+                self.assertEqual(size, limit - 1)
+            if saved["id"] in {row["id"], copied["id"]}:
+                self.assertEqual(size, limit)
