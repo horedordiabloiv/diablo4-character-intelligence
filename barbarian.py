@@ -1,6 +1,7 @@
 """Synthetic subset of the builder's purchased + granted rank and card paths."""
 
 from builder_v11 import equipped
+from exact_json import ordered_range
 
 
 class Barbarian:
@@ -46,7 +47,7 @@ class Barbarian:
             else None
         )
         bounds = weapon.get("range") if weapon else None
-        if bounds and (len(bounds) != 2 or not 0 <= bounds[0] <= bounds[1]):
+        if bounds is not None and not ordered_range(bounds):
             raise ValueError("Invalid card range")
         g.rule(
             "Card midpoint",

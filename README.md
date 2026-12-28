@@ -3,8 +3,11 @@ Diablo IV character management, build analysis and performance simulation.
 
 ## Local experimental builder
 
-Use Python 3.12 and a modern browser. No packages, accounts or network access beyond
-loopback are required. From the repository root run
+Use Python 3.12 and a modern browser with `JSON.rawJSON` and `JSON.parse`
+reviver source support. The editor stays disabled until those features work
+and the local catalog loads. If startup fails, update the browser or check
+the local server as indicated, then reload. No packages, accounts or network
+access beyond loopback are required. From the repository root run
 
 ```sh
 python -m unittest -v
@@ -33,6 +36,81 @@ Saved revisions live in `.local/characters.json`. Back up this file separately.
 The examples in `characters.json` are never modified by the server. All values,
 coefficients, ranges and examples are synthetic. The editor stores manual inputs.
 It cannot establish in-game legality, full coverage or patch applicability.
+
+### Move a single saved configuration
+
+Select a revision and click **Export saved revision**. The server reads that
+exact revision from storage. Save changes first to include them. Select
+**Import configuration** to open a JSON file as a fresh local character at
+revision 1. This replaces the active draft. It never updates the source, even
+when the same file is imported twice. Use **Save revision**, **Save a copy**,
+**Reset draft** and **Compare with** as usual. To try a clean destination,
+stop the server and restart with `python builder_server_v11.py --store PATH`
+using a new empty folder. Reuse that folder to reopen the import.
+
+The UTF-8 JSON object has these fields.
+
+| Field | Version 1 contract |
+| --- | --- |
+| `format`, `version` | `"character-builder/configuration"` and integer `1` |
+| `source` | Saved `id` and positive integer `revision`, treated as unverified labels |
+| `origin` | Optional earliest reported source, retained across exports |
+| `configuration` | Character `schema` 1, `name`, `class`, `client`, `mechanics` and input sections |
+
+The input sections are `base`, `equipment`, `assignments`, `skills`, `paragon`,
+`scenario` and `class_config`. See `characters.json` for examples before
+local metadata is removed. Optional inputs include `skill_budget`, `conditions`,
+`difficulty`, `environment`, `profile`, `gear_overrides`, `attachments`,
+`glyphs`, `point_budget`, `paragon_limit` and an `extensions` object for
+additional inert JSON data. Unknown top-level fields fail validation. Numeric
+values retain precision through editing and storage. Use decimal strings for
+stats when trailing zeros matter. Keep unknown values as JSON null.
+Use each JSON key only once within an object, including escaped spellings
+of the same key. Range endpoints are ordered by exact decimal value.
+Advanced numeric controls preserve decimal input and require safe whole
+numbers for integer edits. Correct invalid edits before saving.
+
+Version 1 validates the input shapes before checking for missing dependencies.
+
+- Items and Paragon nodes contain stat maps, optional tooltip lines, grants
+  and a condition name. Items also carry a slot and can include an ID, name,
+  unique identity and two ordered range endpoints.
+- Profiles may store item affixes, weapon cards, ranks, set membership and
+  charm capacity. Skills may include rank, legacy modifier count and
+  modifier ranks. Paragon may be a list of node IDs. Board attachments
+  describe order, paired links and rotations. Glyphs carry an ID, radius
+  and level index. Profile scenario values and conditions are scalars or null.
+- Use `extensions` for bounded, inert JSON. Class-specific settings outside
+  weapon, technique and expertise rank, and environment and difficulty
+  details, are opaque to the portable editor. They remain subject to the
+  same size, depth, type and reserved-name checks. New fields in structured
+  items, nodes, allocations or boards require a schema mapping or their
+  own supported `extensions` object.
+
+A missing pack or different client holds calculation. Unsupported classes
+retain shared calculations where defined. The editor retains unequipped
+items in unfamiliar slots and flags them without changing supported results.
+An equipped item in an unknown slot holds calculation until unassigned or
+supported. Invalid assignments are rejected. Imported profiles use the generic
+editor and stay held because a file cannot establish a trusted local binding.
+Portable inputs cannot activate advanced panels, extension code or measurements.
+For non-default installed packs only compatible shared rules are used on
+portable records without a profile. An extension with a different source
+schema needs an explicit mapping before export.
+
+Limits include 256 KiB per file and encoded export, 32 levels and 10,000
+values in the configuration, 256 characters per identifier and 16,384 per
+text value. Numeric inputs allow up to 100 characters and adjusted decimal
+exponents from −100 through 40. Duplicate keys, nonfinite numbers, unsupported
+format versions, unsafe field names and embedded local metadata are rejected.
+The size check for each imported record, copy and revision includes the
+final local ID, revision and reported origin before the store changes.
+Files omit local ancestry, locks, results, receipts and runtime permissions.
+Recognized local fields, including credential and calculated-total aliases,
+are excluded on export and rejected on import, even in nested extension data.
+The checks cannot identify secrets disguised as ordinary values.
+Review free text, input fields and source identifiers before sharing. Keep
+credentials and private information out of character inputs.
 
 ### Inputs and limitations
 

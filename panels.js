@@ -53,14 +53,17 @@ function panels(C, D, container, changed, trace, notice) {
             n.append(e);
             return e
         };
-    const copy = x => JSON.parse(JSON.stringify(x));
-    const fmt = x => x == null ? 'Held' : Number.isFinite(Number(x)) ? Number(x).toLocaleString(undefined, {
+    const numberText = x => typeof x === 'object' ? JSON.stringify(x) : String(x)
+    const fmt = x => x == null ? 'Held' : typeof x === 'object' ? numberText(x) : Number.isFinite(Number(x)) ? Number(x).toLocaleString(undefined, {
         maximumFractionDigits: 5
     }) : String(x);
 
     function btn(t, fn, cls) {
         let b = el('button', t);
-        b.onclick = fn;
+        b.onclick = () => {
+            if (container.querySelector('input:invalid')) return notice('Correct the invalid numeric input first.')
+            fn()
+        };
         if (cls) b.className = cls;
         return b
     }
@@ -77,14 +80,47 @@ function panels(C, D, container, changed, trace, notice) {
         return s
     }
 
+    function numeric(input) {
+        const text = input.value
+        if (input.validity.badInput) throw Error()
+        if (text === '') return null
+        const n = Number(text)
+        if (!Number.isFinite(n) || text.length > 100 ||
+                (n === 0 && /[1-9]/.test(text.split(/[eE]/)[0]))) throw Error()
+        if (n !== 0 && (Math.abs(n) < 1e-100 || Math.abs(n) >= 1e41)) throw Error()
+        if (input.step === '1') {
+            if (!/^-?[0-9]+$/.test(text) || !Number.isSafeInteger(n)) throw Error()
+            return n
+        }
+        // Parse the original digits. Number is only used to reject values
+        // outside the control's domain, never to serialize a decimal edit.
+        const token = text.replace(/^(-?)\./, (_, sign) => sign + '0.')
+        return inputs(token)
+    }
+
     function num(value, change, min = 0, max = 1000000, step = 'any') {
         let e = el('input');
         e.type = 'number';
-        e.min = min;
-        e.max = max;
+        e.min = numberText(min);
+        e.max = numberText(max);
         e.step = step;
-        e.value = value ?? '';
-        e.onchange = () => change(e.value === '' ? null : Number(e.value));
+        e.value = value == null ? '' : numberText(value);
+        e.oninput = () => {
+            e.setCustomValidity('')
+            try {
+                numeric(e)
+            } catch {
+                e.setCustomValidity('Enter a representable JSON number.')
+            }
+            if (!e.validity.valid) {
+                changed()
+                notice('Correct the invalid numeric input before continuing.')
+            }
+        }
+        e.onchange = () => {
+            e.oninput()
+            if (e.validity.valid) change(numeric(e))
+        }
         return e
     }
 
@@ -210,7 +246,7 @@ function panels(C, D, container, changed, trace, notice) {
             if (ov.length) {
                 append(detail, 'h3', 'Experimental final affix values');
                 append(detail, 'p', 'Enter the final displayed amount after a hypothetical enhancement; no upgrade formula or legal roll is inferred. Blank restores the captured value.');
-                for (let [k, v] of ov) field(detail, v.stat + ' (' + v.unit + ', captured ' + v.value + ')', num(D.gear_overrides[k] ?? null, x => {
+                for (let [k, v] of ov) field(detail, v.stat + ' (' + v.unit + ', captured ' + numberText(v.value) + ')', num(D.gear_overrides[k] ?? null, x => {
                     if (x === null) delete D.gear_overrides[k];
                     else D.gear_overrides[k] = x;
                     change()
@@ -284,20 +320,20 @@ function panels(C, D, container, changed, trace, notice) {
                     return {
                         stat,
                         unit,
-                        value: Number(a.v.value)
+                        value: numeric(a.v)
                     }
                 })
             };
             if (low.value || hi.value || aps.value) i.weapon_card = {
-                low: Number(low.value),
-                high: Number(hi.value),
-                aps: Number(aps.value)
+                low: numeric(low),
+                high: numeric(hi),
+                aps: numeric(aps)
             };
             if (rankSel.value) i.ranks = {
-                [rankSel.value]: Number(rank.value)
+                [rankSel.value]: numeric(rank)
             };
             if (setChoice.value) i.set_name = setChoice.value;
-            if (capacity.value !== '') i.charm_capacity = Number(capacity.value);
+            if (capacity.value !== '') i.charm_capacity = numeric(capacity);
             clearOverrides(slot);
             D.equipment[id] = i;
             D.assignments[slot] = id;
@@ -497,7 +533,7 @@ function panels(C, D, container, changed, trace, notice) {
                 if (!par.value || !dest.value || !dst.value) return;
                 a.order.push(dst.value);
                 a.links.push([par.value, dest.value]);
-                a.rotations[dst.value] = Number(rot.value);
+                a.rotations[dst.value] = numeric(rot);
                 for (let id of [par.value, dest.value])
                     if (!D.paragon.includes(id)) D.paragon.push(id);
                 boardMode = 'All boards';

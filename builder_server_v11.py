@@ -7,6 +7,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from builder_v11 import ROOT, definitions, evaluate, compare
 from barbarian import Barbarian
 from manager import Store
+import configuration
+import exact_json
 
 CLASSES = {Barbarian.key: Barbarian}
 
@@ -55,29 +57,86 @@ class Application:
             },
         )
 
-    def calculate(self, c):
+    def saved(self, identity, revision):
+        if type(revision) is int:
+            for row in self.store.history():
+                if row["id"] == identity and row["revision"] == revision:
+                    return row
+        raise ValueError("Unknown saved revision")
+
+    def export(self, selection):
+        configuration.reference(selection)
+        return configuration.export_saved(self.saved(selection["id"], selection["revision"]))
+
+    def import_file(self, raw):
+        draft = configuration.read_document(raw)
+        if not self.unavailable(draft):
+            self._evaluate(draft)
+        return self.store.save(draft, "new", validate_record=configuration.export_saved)
+
+    def unavailable(self, c):
         if c["mechanics"] not in self.packs:
-            raise ValueError("Mechanics pack unavailable")
-        data, classes, _ = self.packs[c["mechanics"]]
+            return "Mechanics pack unavailable"
+        data, _, _ = self.packs[c["mechanics"]]
         if (
             self.pins[c["mechanics"]]
             != hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
         ):
             raise ValueError("Installed mechanics changed")
-        if c.get("profile") is not None:
-            record = next(
-                (
-                    v
-                    for v in self.store.history()
-                    if v["id"] == c["id"] and v["revision"] == c["revision"]
-                ),
-                None,
-            )
-            if record is None or any(
-                c.get(k) != record.get(k)
-                for k in ("profile", "client", "mechanics", "parent", "previous")
-            ):
-                raise ValueError("Unknown imported profile or ancestry")
+        if data["client"] != c["client"]:
+            return "Incompatible game client"
+        if "imported_from" in c:
+            if c.get("profile") is not None:
+                return "Portable profile has no trusted local binding"
+            if "stats" not in data:
+                return "Shared definitions unavailable for this configuration"
+            for slot, item in c["assignments"].items():
+                if item is not None and slot not in data["slots"]:
+                    return "Equipped slot unavailable: " + slot
+        return None
+
+    def check_draft(self, c):
+        if type(c["revision"]) is not int or not isinstance(c["id"], str):
+            raise ValueError("Invalid identity")
+        protected = ("profile", "parent", "previous", "imported_from", "import_origin")
+        if c["id"]:
+            record = self.saved(c["id"], c["revision"])
+            if any((k in c) != (k in record) or c.get(k) != record.get(k)
+                   for k in (*protected, "client", "mechanics")):
+                raise ValueError("Changed profile, versions or ancestry")
+        elif c["revision"] != 0 or any(k in c for k in protected):
+            raise ValueError("Invalid new character metadata")
+        if "imported_from" in c:
+            if configuration.LOCAL.intersection(c) - {"id", "revision", *protected}:
+                raise ValueError("Unexpected local metadata on imported draft")
+            configuration.validate({k: v for k, v in c.items() if k not in configuration.LOCAL})
+
+    def save(self, draft, action):
+        if (action == "new") != (draft["id"] == ""):
+            raise ValueError("Select a saved revision or create a new character")
+        if not draft["name"].strip() or not draft["class"].strip():
+            raise ValueError("Enter a name and class")
+        self.check_draft(draft)
+        reason = self.unavailable(draft)
+        if not reason:
+            self._evaluate(draft)
+        elif "imported_from" not in draft:
+            raise ValueError(reason)
+        check = configuration.export_saved if "imported_from" in draft else None
+        return self.store.save(draft, action, validate_record=check)
+
+    def calculate(self, c):
+        self.check_draft(c)
+        reason = self.unavailable(c)
+        if reason:
+            raise ValueError("Calculation held: " + reason)
+        return self._evaluate(c)
+
+    def _evaluate(self, c):
+        data, classes, _ = self.packs[c["mechanics"]]
+        if "imported_from" in c and c["mechanics"] != self.default:
+            # No extension privileges flow from portable input.
+            classes = {}
         return calculate(c, data, classes)
 
 
@@ -88,7 +147,7 @@ def calculate(c, data, classes=CLASSES):
 
 class Handler(BaseHTTPRequestHandler):
     def send(self, status, value, html=False):
-        raw = value if html else json.dumps(value, allow_nan=False).encode()
+        raw = value if isinstance(value, bytes) else exact_json.dumps(value).encode()
         self.send_response(status)
         self.send_header(
             "Content-Type",
@@ -129,7 +188,14 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 1024 * 1024:
                 raise ValueError("Invalid request size")
-            body = json.loads(self.rfile.read(size))
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("Incomplete request")
+            if self.path == "/import":
+                return self.send(200, self.server.app.import_file(raw))
+            body = exact_json.loads(raw.decode("utf8"))
+            if self.path == "/export":
+                return self.send(200, self.server.app.export(body))
             c = body["draft"]
             if self.path == "/evaluate":
                 result = self.server.app.calculate(c)
@@ -142,15 +208,7 @@ class Handler(BaseHTTPRequestHandler):
                         result["comparison_hold"] = str(e)
                 return self.send(200, result)
             if self.path in ("/save", "/copy", "/new"):
-                if not c["name"].strip() or not c["class"].strip():
-                    raise ValueError("Enter a name and class")
-                if c.get("profile") is not None and self.path == "/new":
-                    raise ValueError("Copy an imported profile")
-                if c["mechanics"] in self.server.app.packs:
-                    self.server.app.calculate(c)
-                else:
-                    raise ValueError("Load the compatible pack before saving")
-                return self.send(200, self.server.app.store.save(c, self.path[1:]))
+                return self.send(200, self.server.app.save(c, self.path[1:]))
             self.send(404, "Unknown action")
         except (
             ValueError,

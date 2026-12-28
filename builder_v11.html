@@ -15,10 +15,18 @@ input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 </style>
 <header><div><small>CHARACTER INTELLIGENCE　 /　 EXPERIMENTAL BUILDER</small>
 <h1>Character Builder</h1>Fixed scenario inputs. No verified game mechanics or performance estimates.</div></header>
-<main>
+<main><fieldset id="editor" disabled style="border:0;margin:0;padding:0;min-width:0">
 <div class="row"><label>Saved revision <select id="saved"></select></label>
 <button id="new">New character</button><button id="copy">Save a copy</button>
 <button id="save">Save revision</button><button id="reset">Reset draft</button></div>
+<div class="row">
+<button id="export" disabled>Export saved revision</button>
+<button id="import">Import configuration…</button>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<small>JSON · Excludes unsaved edits. Import opens a new character and discards the draft.</small>
+</div>
+<p id="transfer" role="status"></p>
+<p id="versions"></p>
 <div id="panels"></div><div class="columns">
 <section><h2>Build planner</h2>
 <div class="row"><label>Name <input id="name"></label><label>Class <input id="class"></label></div>
@@ -29,12 +37,13 @@ input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 <label>Compare with <select id="against"></select></label>
 <div class="row"><button id="evaluate">Recalculate</button><span id="message" role="status"></span></div>
 <div id="report"></div></section>
-</div></main>
+</div></fieldset></main>
 <script src="/panels.js"></script><script>
 const $ = id => document.getElementById(id)
 let defaultPack, rows, packs, classes, base, sequence = 0,
     working, update
-const fields = {
+let fields
+const sections = {
     assignments: 'Equipment slots',
     equipment: 'Item instances',
     base: 'Base statistics',
@@ -53,17 +62,47 @@ function element(tag, text) {
 function notice(message) {
     $('message').textContent = message
 }
+// Preserve input tokens that JSON.parse would round or turn into integers.
+// Never parse an import in the browser before server-side duplicate checks.
+function inputs(text) {
+    return JSON.parse(text, (key, value, context) => {
+        if (typeof value !== 'number') return value
+        if (!context || !JSON.rawJSON) throw Error('Use a browser with lossless JSON support')
+        return JSON.stringify(value) === context.source ? value : JSON.rawJSON(context.source)
+    })
+}
+
+// Scan complete strings (including escaped quotes) before parsing the object.
+// JSON.parse alone discards earlier occurrences before calling the reviver.
+function section(text) {
+    const objects = []
+    for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)) {
+        const token = match[0]
+        if (token === '{') objects.push(new Set())
+        else if (token === '}') objects.pop()
+        else if (token.endsWith(':') && objects.length) {
+            const key = JSON.parse(token.slice(0, -1))
+            const keys = objects.at(-1)
+            if (keys.has(key)) throw Error('Duplicate JSON field: ' + key.slice(0, 100))
+            keys.add(key)
+        }
+    }
+    return inputs(text)
+}
+
 async function api(path, body) {
+    if ($('editor').disabled && !['catalog', 'evaluate'].includes(path)) throw Error('Editor unavailable')
     const r = await fetch('/' + path, body ? {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify(body)
+        body: body instanceof File ? body : JSON.stringify(body)
     } : {})
-    const data = await r.json()
-    if (!r.ok) throw Error(data)
-    return data
+    if (!r.ok) throw Error(await r.json())
+    if (path === 'export') return r.blob()
+    if (path === 'catalog') return inputs(await r.text())
+    return r.json()
 }
 
 function draft() {
@@ -72,11 +111,14 @@ function draft() {
         name: $('name').value,
         class: $('class').value
     }
+    if (update && $('panels').querySelector('input:invalid')) {
+        throw Error('Correct the invalid numeric input before continuing.')
+    }
     if (update) return {
         ...working,
         name: c.name
     }
-    for (const key in fields) c[key] = JSON.parse($(key).value)
+    for (const key in fields) c[key] = section($(key).value)
     return c
 }
 
@@ -85,11 +127,16 @@ function controls() {
     box.replaceChildren()
     const spec = Object.hasOwn(classes, $('class').value) ? classes[$('class').value] : null
     if (update) return
+    if (!Object.hasOwn(packs, base.mechanics) || packs[base.mechanics].client !== base.client ||
+        (base.imported_from && base.profile != null)) {
+        box.append(element('p', 'Calculations unavailable. You can still edit and save the inputs.'))
+        return
+    }
     if (!spec) {
         box.append(element('p', 'Class mechanics unsupported. Shared subtotals remain available.'));
         return
     }
-    const values = JSON.parse($('class_config').value)
+    const values = section($('class_config').value)
     for (const [key, options] of Object.entries({
             weapon: spec.weapon_slots,
             technique: spec.techniques
@@ -120,14 +167,29 @@ function changed() {
 function edit(c) {
     links.clear()
     base = c
-    working = structuredClone(c)
+    fields = {...sections}
+    for (const key of ['conditions', 'environment', 'difficulty', 'skill_budget',
+                       'glyphs', 'attachments', 'point_budget', 'paragon_limit',
+                       'gear_overrides', 'extensions']) {
+        if (Object.hasOwn(c, key)) fields[key] = key.replaceAll('_', ' ')
+    }
+    $('export').disabled = !c.id
+    $('export').textContent = c.id ? 'Export saved revision ' + c.revision : 'Export saved revision'
+    const info = ['Game ' + c.client, 'Mechanics ' + c.mechanics]
+    if (c.profile != null) info.push('Profile ' + JSON.stringify(c.profile))
+    if (c.imported_from) info.push('Imported from ' + c.imported_from.id + ' / r' + c.imported_from.revision + ' (unverified)')
+    $('versions').textContent = info.join(' · ')
     update = null
     $('panels').replaceChildren()
-    const pack = packs[c.mechanics]
-    classes = pack?.classes || {}
+    const pack = Object.hasOwn(packs, c.mechanics) ? packs[c.mechanics] : null
+    classes = pack?.client === c.client && (!c.imported_from ||
+        (c.profile == null && c.mechanics === defaultPack)) ? pack.classes : {}
     const advanced = Object.hasOwn(classes, c.class) && classes[c.class].advanced
     $('class').disabled = !!advanced
-    if (advanced) update = panels(pack.panels, working, $('panels'), changed, focusTrace, notice)
+    if (advanced) {
+        working = inputs(JSON.stringify(c))
+        update = panels(pack.panels, working, $('panels'), changed, focusTrace, notice)
+    }
     $('fields').parentElement.querySelector('p').hidden = !!advanced
     $('name').value = c.name
     $('class').value = c.class
@@ -239,7 +301,10 @@ async function calculate() {
 async function load(target) {
     const token = sequence
     const catalog = await api('catalog')
-    if (token !== sequence) return;
+    if (token !== sequence) return
+    if (!catalog.rows?.length || !Object.hasOwn(catalog.packs, catalog.default)) {
+        throw Error('Incomplete catalog')
+    }
     ({
         rows,
         packs,
@@ -251,6 +316,7 @@ async function load(target) {
         $(id).value = target ? rows.findIndex(r => r.id === target.id && r.revision === target.revision) : 0
     }
     edit(rows[$('saved').value])
+    $('editor').disabled = false
 }
 $('saved').onchange = () => {
     $('against').value = $('saved').value;
@@ -289,9 +355,46 @@ for (const id of ['save', 'copy']) $(id).onclick = async () => {
         if (token === sequence) notice(e.message)
     }
 }
+$('export').onclick = async () => {
+    const {id, revision} = base
+    try {
+        const url = URL.createObjectURL(await api('export', {id, revision}))
+        const link = element('a')
+        link.href = url
+        link.download = 'character-r' + revision + '.json'
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 30000)
+        $('transfer').textContent = 'Download requested for saved revision ' + revision + '.'
+    } catch (e) {
+        $('transfer').textContent = 'Export failed. ' + e.message
+    }
+}
+$('import').onclick = () => $('file').click()
+$('file').onchange = async () => {
+    if ($('editor').disabled) return
+    const file = $('file').files[0]
+    if (!file) return
+    $('file').value = ''
+    const status = $('transfer')
+    if (!file.size || file.size > 256 * 1024) {
+        status.textContent = 'Choose a JSON file up to 256 KiB.'
+        return
+    }
+    $('import').disabled = true
+    status.textContent = 'Importing…'
+    try {
+        const saved = await api('import', file)
+        status.textContent = 'Imported as a new character · ' + saved.id.slice(0, 7)
+        await load(saved).catch(() => status.textContent += '. Reload to view it.')
+    } catch (e) {
+        status.textContent = 'Import error. ' + e.message
+    } finally {
+        $('import').disabled = false
+    }
+}
 $('evaluate').onclick = calculate
 document.addEventListener('input', e => {
-    if (e.target.matches('input,textarea') && !e.target.closest('#panels')) {
+    if (e.target.matches('input:not([type=file]),textarea') && !e.target.closest('#panels')) {
         changed()
         if (['class', 'class_config'].includes(e.target.id)) try {
             controls()
@@ -300,5 +403,15 @@ document.addEventListener('input', e => {
         }
     }
 })
-load().catch(e => notice(e.message))
+function start() {
+    try {
+        const probe = '9007199254740993'
+        if (JSON.stringify(inputs(probe)) !== probe) throw Error()
+    } catch {
+        notice('Update your browser to one supporting JSON.rawJSON and JSON.parse source context, then reload.')
+        return
+    }
+    load().catch(e => notice('Cannot load the catalog. Check the local server and reload. ' + e.message))
+}
+start()
 </script></html>
