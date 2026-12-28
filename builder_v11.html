@@ -19,6 +19,14 @@ input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 <div class="row"><label>Saved revision <select id="saved"></select></label>
 <button id="new">New character</button><button id="copy">Save a copy</button>
 <button id="save">Save revision</button><button id="reset">Reset draft</button></div>
+<div class="row">
+<button id="export" disabled>Export saved revision</button>
+<button id="import">Import configuration…</button>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<small>JSON · Excludes unsaved edits. Import opens a new character and discards the draft.</small>
+</div>
+<p id="transfer" role="status"></p>
+<p id="versions"></p>
 <div id="panels"></div><div class="columns">
 <section><h2>Build planner</h2>
 <div class="row"><label>Name <input id="name"></label><label>Class <input id="class"></label></div>
@@ -34,7 +42,8 @@ input,select{max-width:100%}label{min-width:0}td{overflow-wrap:anywhere}
 const $ = id => document.getElementById(id)
 let defaultPack, rows, packs, classes, base, sequence = 0,
     working, update
-const fields = {
+let fields
+const sections = {
     assignments: 'Equipment slots',
     equipment: 'Item instances',
     base: 'Base statistics',
@@ -53,17 +62,28 @@ function element(tag, text) {
 function notice(message) {
     $('message').textContent = message
 }
+// Preserve input tokens that JSON.parse would round or turn into integers.
+// Never parse an import in the browser before server-side duplicate checks.
+function inputs(text) {
+    return JSON.parse(text, (key, value, context) => {
+        if (typeof value !== 'number') return value
+        if (!context || !JSON.rawJSON) throw Error('Use a browser with lossless JSON support')
+        return JSON.stringify(value) === context.source ? value : JSON.rawJSON(context.source)
+    })
+}
+
 async function api(path, body) {
     const r = await fetch('/' + path, body ? {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json'
         },
-        body: JSON.stringify(body)
+        body: body instanceof File ? body : JSON.stringify(body)
     } : {})
-    const data = await r.json()
-    if (!r.ok) throw Error(data)
-    return data
+    if (!r.ok) throw Error(await r.json())
+    if (path === 'export') return r.blob()
+    if (path === 'catalog') return inputs(await r.text())
+    return r.json()
 }
 
 function draft() {
@@ -76,7 +96,7 @@ function draft() {
         ...working,
         name: c.name
     }
-    for (const key in fields) c[key] = JSON.parse($(key).value)
+    for (const key in fields) c[key] = inputs($(key).value)
     return c
 }
 
@@ -85,11 +105,16 @@ function controls() {
     box.replaceChildren()
     const spec = Object.hasOwn(classes, $('class').value) ? classes[$('class').value] : null
     if (update) return
+    if (!Object.hasOwn(packs, base.mechanics) || packs[base.mechanics].client !== base.client ||
+        (base.imported_from && base.profile != null)) {
+        box.append(element('p', 'Calculations unavailable. You can still edit and save the inputs.'))
+        return
+    }
     if (!spec) {
         box.append(element('p', 'Class mechanics unsupported. Shared subtotals remain available.'));
         return
     }
-    const values = JSON.parse($('class_config').value)
+    const values = inputs($('class_config').value)
     for (const [key, options] of Object.entries({
             weapon: spec.weapon_slots,
             technique: spec.techniques
@@ -120,14 +145,29 @@ function changed() {
 function edit(c) {
     links.clear()
     base = c
-    working = structuredClone(c)
+    fields = {...sections}
+    for (const key of ['conditions', 'environment', 'difficulty', 'skill_budget',
+                       'glyphs', 'attachments', 'point_budget', 'paragon_limit',
+                       'gear_overrides', 'extensions']) {
+        if (Object.hasOwn(c, key)) fields[key] = key.replaceAll('_', ' ')
+    }
+    $('export').disabled = !c.id
+    $('export').textContent = c.id ? 'Export saved revision ' + c.revision : 'Export saved revision'
+    const info = ['Game ' + c.client, 'Mechanics ' + c.mechanics]
+    if (c.profile != null) info.push('Profile ' + JSON.stringify(c.profile))
+    if (c.imported_from) info.push('Imported from ' + c.imported_from.id + ' / r' + c.imported_from.revision + ' (unverified)')
+    $('versions').textContent = info.join(' · ')
     update = null
     $('panels').replaceChildren()
-    const pack = packs[c.mechanics]
-    classes = pack?.classes || {}
+    const pack = Object.hasOwn(packs, c.mechanics) ? packs[c.mechanics] : null
+    classes = pack?.client === c.client && (!c.imported_from ||
+        (c.profile == null && c.mechanics === defaultPack)) ? pack.classes : {}
     const advanced = Object.hasOwn(classes, c.class) && classes[c.class].advanced
     $('class').disabled = !!advanced
-    if (advanced) update = panels(pack.panels, working, $('panels'), changed, focusTrace, notice)
+    if (advanced) {
+        working = JSON.parse(JSON.stringify(c))
+        update = panels(pack.panels, working, $('panels'), changed, focusTrace, notice)
+    }
     $('fields').parentElement.querySelector('p').hidden = !!advanced
     $('name').value = c.name
     $('class').value = c.class
@@ -289,9 +329,45 @@ for (const id of ['save', 'copy']) $(id).onclick = async () => {
         if (token === sequence) notice(e.message)
     }
 }
+$('export').onclick = async () => {
+    const {id, revision} = base
+    try {
+        const url = URL.createObjectURL(await api('export', {id, revision}))
+        const link = element('a')
+        link.href = url
+        link.download = 'character-r' + revision + '.json'
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 30000)
+        $('transfer').textContent = 'Download requested for saved revision ' + revision + '.'
+    } catch (e) {
+        $('transfer').textContent = 'Export failed. ' + e.message
+    }
+}
+$('import').onclick = () => $('file').click()
+$('file').onchange = async () => {
+    const file = $('file').files[0]
+    if (!file) return
+    $('file').value = ''
+    const status = $('transfer')
+    if (!file.size || file.size > 256 * 1024) {
+        status.textContent = 'Choose a JSON file up to 256 KiB.'
+        return
+    }
+    $('import').disabled = true
+    status.textContent = 'Importing…'
+    try {
+        const saved = await api('import', file)
+        status.textContent = 'Imported as a new character · ' + saved.id.slice(0, 7)
+        await load(saved).catch(() => status.textContent += '. Reload to view it.')
+    } catch (e) {
+        status.textContent = 'Import error. ' + e.message
+    } finally {
+        $('import').disabled = false
+    }
+}
 $('evaluate').onclick = calculate
 document.addEventListener('input', e => {
-    if (e.target.matches('input,textarea') && !e.target.closest('#panels')) {
+    if (e.target.matches('input:not([type=file]),textarea') && !e.target.closest('#panels')) {
         changed()
         if (['class', 'class_config'].includes(e.target.id)) try {
             controls()

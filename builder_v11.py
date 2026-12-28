@@ -3,6 +3,7 @@
 import hashlib
 from copy import deepcopy
 import json
+import exact_json
 from decimal import Decimal, localcontext
 from pathlib import Path
 from equipment import match_line
@@ -170,7 +171,7 @@ def evaluate(character, scenario, mechanics_data, class_implementation=None):
         json.dumps(data, sort_keys=True).encode()
     ).hexdigest()
     info["configuration_digest"] = hashlib.sha256(
-        json.dumps(c, sort_keys=True).encode()
+        exact_json.dumps(c, sort_keys=True).encode()
     ).hexdigest()
     info["parent"] = c.get("parent")
     info["previous"] = c.get("previous")
